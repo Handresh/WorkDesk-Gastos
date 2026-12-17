@@ -1,0 +1,242 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type {
+  AppEnvironment,
+  DataMode,
+  FieldAdvanceInput,
+  FieldExpenseInput,
+  FieldProject,
+  FieldSnapshot,
+  Profile,
+  RealtimeStatus,
+} from '@/domain/types';
+import { getGastosRepository } from '@/infrastructure/repositoryFactory';
+
+export type GastosTab = 'summary' | 'expenses' | 'advances' | 'settings';
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+interface GastosContextValue {
+  environment: AppEnvironment;
+  mode: DataMode;
+  loading: boolean;
+  realtimeStatus: RealtimeStatus;
+  currentUser: Profile | null;
+  snapshot: FieldSnapshot | null;
+  activeProjectId: string;
+  setActiveProjectId: (projectId: string) => void;
+  activeProject: FieldProject | null;
+  activeTab: GastosTab;
+  setActiveTab: (tab: GastosTab) => void;
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+  notify: (title: string, tone?: ToastMessage['tone']) => void;
+  refreshData: (silent?: boolean) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  switchDemoUser: (userId: string) => Promise<void>;
+  resetDemoData: () => Promise<void>;
+  addExpenses: (inputs: FieldExpenseInput[]) => Promise<void>;
+  deleteExpense: (expenseId: string) => Promise<void>;
+  addAdvance: (input: FieldAdvanceInput) => Promise<void>;
+  deleteAdvance: (advanceId: string) => Promise<void>;
+  uploadReceiptImage: (dataUrl: string, prefix: 'exp' | 'adv') => Promise<string>;
+  getReceiptImageUrl: (receiptPath: string) => Promise<string | null>;
+}
+
+const ACTIVE_PROJ_KEY = 'workdesk_gastos_active_project_v1';
+const GastosContext = createContext<GastosContextValue | null>(null);
+
+export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const repo = useMemo(() => getGastosRepository(), []);
+
+  const [loading, setLoading] = useState(true);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('live');
+  const [currentUser, setCurrentUser] = useState<Profile | null>(null);
+  const [snapshot, setSnapshot] = useState<FieldSnapshot | null>(null);
+  const [activeProjectId, setActiveProjectIdState] = useState<string>(() =>
+    typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_PROJ_KEY) ?? '' : '',
+  );
+  const [activeTab, setActiveTab] = useState<GastosTab>('summary');
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (title: string, tone: ToastMessage['tone'] = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, tone }]);
+      setTimeout(() => dismissToast(id), 4000);
+    },
+    [dismissToast],
+  );
+
+  const setActiveProjectId = useCallback((projectId: string) => {
+    setActiveProjectIdState(projectId);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACTIVE_PROJ_KEY, projectId);
+    }
+  }, []);
+
+  const syncForUser = useCallback(
+    async (user: Profile | null) => {
+      if (!user) {
+        setSnapshot(null);
+        return;
+      }
+      const next = await repo.getSnapshot();
+      setSnapshot(next);
+      setActiveProjectIdState((prev) => {
+        if (prev && next.projects.some((p) => p.id === prev)) return prev;
+        const firstId = next.projects[0]?.id ?? '';
+        if (firstId && typeof localStorage !== 'undefined') {
+          localStorage.setItem(ACTIVE_PROJ_KEY, firstId);
+        }
+        return firstId;
+      });
+    },
+    [repo],
+  );
+
+  const refreshData = useCallback(
+    async (silent = false) => {
+      try {
+        if (!silent) setRealtimeStatus('syncing');
+        const user = await repo.getCurrentUser();
+        setCurrentUser(user);
+        await syncForUser(user);
+        setRealtimeStatus('live');
+      } catch (err) {
+        setRealtimeStatus('offline');
+        if (!silent) {
+          notify(err instanceof Error ? err.message : 'Error sincronizando datos', 'error');
+        }
+      }
+    },
+    [notify, repo, syncForUser],
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const user = await repo.getCurrentUser();
+        if (!active) return;
+        setCurrentUser(user);
+        await syncForUser(user);
+      } catch (err) {
+        if (active) {
+          notify(err instanceof Error ? err.message : 'Error cargando la app', 'error');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    const unsubscribe = repo.subscribe(() => {
+      void refreshData(true);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [notify, refreshData, repo, syncForUser]);
+
+  const runAction = useCallback(
+    async (action: () => Promise<void>, successMessage?: string) => {
+      try {
+        setRealtimeStatus('syncing');
+        await action();
+        const user = await repo.getCurrentUser();
+        setCurrentUser(user);
+        await syncForUser(user);
+        setRealtimeStatus('live');
+        if (successMessage) notify(successMessage, 'success');
+      } catch (err) {
+        setRealtimeStatus('live');
+        notify(err instanceof Error ? err.message : 'No se pudo completar la acción.', 'error');
+        throw err;
+      }
+    },
+    [notify, repo, syncForUser],
+  );
+
+  const activeProject = useMemo(() => {
+    if (!snapshot) return null;
+    return snapshot.projects.find((p) => p.id === activeProjectId) ?? snapshot.projects[0] ?? null;
+  }, [activeProjectId, snapshot]);
+
+  const value: GastosContextValue = {
+    environment: repo.environment,
+    mode: repo.mode,
+    loading,
+    realtimeStatus,
+    currentUser,
+    snapshot,
+    activeProjectId: activeProject?.id ?? '',
+    setActiveProjectId,
+    activeProject,
+    activeTab,
+    setActiveTab,
+    toasts,
+    dismissToast,
+    notify,
+    refreshData,
+    signIn: (email, password) =>
+      runAction(async () => {
+        const user = await repo.signIn(email, password);
+        setCurrentUser(user);
+      }, 'Sesión iniciada'),
+    signOut: async () => {
+      await repo.signOut();
+      setCurrentUser(null);
+      setSnapshot(null);
+      setActiveTab('summary');
+    },
+    switchDemoUser: async (userId) => {
+      if (!repo.switchDemoUser) return;
+      await runAction(async () => {
+        const nextUser = await repo.switchDemoUser!(userId);
+        setCurrentUser(nextUser);
+      }, 'Cuenta de prueba cambiada');
+    },
+    resetDemoData: async () => {
+      if (!repo.resetDemoData) return;
+      await runAction(async () => {
+        await repo.resetDemoData!();
+      }, 'Datos de prueba restablecidos');
+    },
+    addExpenses: (inputs) =>
+      runAction(async () => {
+        await repo.addExpenses(inputs);
+      }, `${inputs.length} gasto(s) guardado(s)`),
+    deleteExpense: (expenseId) =>
+      runAction(async () => {
+        await repo.deleteExpense(expenseId);
+      }, 'Gasto eliminado'),
+    addAdvance: (input) =>
+      runAction(async () => {
+        await repo.addAdvance(input);
+      }, 'Abono registrado'),
+    deleteAdvance: (advanceId) =>
+      runAction(async () => {
+        await repo.deleteAdvance(advanceId);
+      }, 'Abono eliminado'),
+    uploadReceiptImage: (dataUrl, prefix) => repo.uploadReceiptImage(dataUrl, prefix),
+    getReceiptImageUrl: (receiptPath) => repo.getReceiptImageUrl(receiptPath),
+  };
+
+  return <GastosContext.Provider value={value}>{children}</GastosContext.Provider>;
+};
+
+export function useGastos(): GastosContextValue {
+  const ctx = useContext(GastosContext);
+  if (!ctx) throw new Error('useGastos debe usarse dentro de GastosProvider');
+  return ctx;
+}

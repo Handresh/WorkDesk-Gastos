@@ -1,0 +1,79 @@
+import path from 'node:path';
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+
+function normalizeBasePath(raw?: string): string {
+  if (!raw || raw === '/') return '/';
+  const withLeading = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
+export default defineConfig(({ mode }) => {
+  const isDemo = mode === 'demo' || process.env.VITE_APP_ENV === 'demo';
+  const basePath = normalizeBasePath(process.env.VITE_BASE_PATH);
+  const buildId = process.env.VITE_BUILD_ID || new Date().toISOString();
+
+  return {
+    base: basePath,
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
+    plugins: [
+      react(),
+      {
+        name: 'emit-version-json',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: JSON.stringify({
+              buildId,
+              environment: isDemo ? 'demo' : 'production',
+            }),
+          });
+        },
+      },
+      VitePWA({
+        registerType: 'prompt',
+        includeAssets: ['icon.svg', 'icon-maskable.svg'],
+        manifest: {
+          name: isDemo ? 'WorkDesk Gastos (Prueba)' : 'WorkDesk Gastos',
+          short_name: isDemo ? 'Gastos Demo' : 'Gastos',
+          description:
+            'Control de gastos en terreno (Materiales y Maquinarias) con escaneo IA sincronizado con WorkDesk',
+          theme_color: '#F5F5F7',
+          background_color: '#F5F5F7',
+          display: 'standalone',
+          start_url: basePath,
+          scope: basePath,
+          icons: [
+            {
+              src: 'icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
+            {
+              src: 'icon-maskable.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'maskable',
+            },
+          ],
+        },
+        workbox: {
+          cleanupOutdatedCaches: true,
+          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          globIgnores: ['**/version.json'],
+          navigateFallbackDenylist: isDemo ? [] : [new RegExp(`^${basePath}demo(?:/|$)`)],
+        },
+      }),
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
+    },
+  };
+});

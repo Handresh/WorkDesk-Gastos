@@ -1,0 +1,101 @@
+export const COMMON_UNITS = [
+  'Unid',
+  'ml',
+  'm²',
+  'm³',
+  'Kg',
+  'Lt',
+  'GL',
+  'hr',
+  'día',
+  'saco',
+  'caja',
+  'paquete',
+  'rollo',
+  'plancha',
+] as const;
+
+export function roundCLP(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value);
+}
+
+export function formatCLP(value: number): string {
+  const safe = roundCLP(value);
+  const sign = safe < 0 ? '-' : '';
+  return `${sign}$${Math.abs(safe).toLocaleString('es-CL')}`;
+}
+
+export function formatDateCL(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const normalized = dateStr.length === 10 ? `${dateStr}T12:00:00` : dateStr;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString('es-CL', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function getTodayISO(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseLocalizedNumber(
+  raw: unknown,
+  { isMoney = false }: { isMoney?: boolean } = {},
+): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : NaN;
+  }
+  if (raw === null || raw === undefined) return NaN;
+
+  let cleaned = String(raw).trim().replace(/[^\d.,-]/g, '');
+  if (!cleaned || !/\d/.test(cleaned)) return NaN;
+
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+
+  if (hasDot && hasComma) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const commaCount = (cleaned.match(/,/g) || []).length;
+    if (isMoney && /^-?\d{1,3}(,\d{3})+$/.test(cleaned)) {
+      cleaned = cleaned.replace(/,/g, '');
+    } else if (commaCount > 1) {
+      cleaned = cleaned.replace(/,/g, '');
+    } else {
+      cleaned = cleaned.replace(',', '.');
+    }
+  } else if (hasDot) {
+    const dotCount = (cleaned.match(/\./g) || []).length;
+    if (
+      /^-?\d{1,3}(\.\d{3})+$/.test(cleaned) ||
+      dotCount > 1 ||
+      (isMoney && /\.\d{3}$/.test(cleaned))
+    ) {
+      cleaned = cleaned.replace(/\./g, '');
+    }
+  }
+
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : NaN;
+}
+
+export function formatNumberEsCL(val: number, maxDecimals = 2, minDecimals = 0): string {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '';
+  return num.toLocaleString('es-CL', {
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: maxDecimals,
+  });
+}

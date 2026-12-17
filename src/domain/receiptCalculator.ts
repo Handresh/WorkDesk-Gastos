@@ -1,0 +1,256 @@
+import { roundCLP } from './currency';
+import type {
+  DocumentType,
+  FieldAdvance,
+  FieldExpense,
+  FieldExpenseCategory,
+  FieldProject,
+} from './types';
+
+export interface DocumentLineInput {
+  categoria: FieldExpenseCategory;
+  nombre: string;
+  cantidad: number;
+  unidad: string;
+  valorUnitario: number;
+  descuento: number;
+  subtotal?: number;
+}
+
+export interface ComputedDocumentLine extends DocumentLineInput {
+  tipoDocumento: DocumentType;
+  neto: number;
+  iva: number;
+  total: number;
+}
+
+export interface DocumentTotalsResult {
+  tipoDocumento: DocumentType;
+  subtotalItems: number;
+  descuentoGlobalPct: number;
+  descuentoGlobalMonto: number;
+  neto: number;
+  iva: number;
+  total: number;
+  items: ComputedDocumentLine[];
+}
+
+export function computeDocumentTotals(
+  items: DocumentLineInput[],
+  {
+    tipoDocumento = 'boleta',
+    descuentoGlobal = 0,
+  }: { tipoDocumento?: DocumentType; descuentoGlobal?: number } = {},
+): DocumentTotalsResult {
+  const isFactura = tipoDocumento === 'factura';
+
+  const prepared = items.map((it) => {
+    const cantidad = Number.isFinite(it.cantidad) && it.cantidad > 0 ? it.cantidad : 1;
+    const valorUnitario = Math.max(0, roundCLP(it.valorUnitario || 0));
+    const descPct = Math.min(100, Math.max(0, Number((it.descuento || 0).toFixed(2))));
+    const hasSubtotal = it.subtotal !== undefined && Number.isFinite(it.subtotal);
+    const subtotal = hasSubtotal
+      ? Math.max(0, roundCLP(it.subtotal!))
+      : Math.max(0, roundCLP(cantidad * valorUnitario * (1 - descPct / 100)));
+
+    return {
+      ...it,
+      cantidad,
+      valorUnitario,
+      descuento: descPct,
+      subtotal,
+    };
+  });
+
+  const subtotalItems = roundCLP(prepared.reduce((acc, it) => acc + it.subtotal, 0));
+  const descuentoGlobalPct = Math.min(
+    100,
+    Math.max(0, Number((descuentoGlobal || 0).toFixed(2))),
+  );
+  const descuentoGlobalMonto =
+    subtotalItems > 0
+      ? Math.min(subtotalItems, Math.max(0, roundCLP(subtotalItems * (descuentoGlobalPct / 100))))
+      : 0;
+
+  let remainingDesc = descuentoGlobalMonto;
+  let maxIdx = 0;
+  let maxSub = -1;
+
+  const afterGlobal = prepared.map((it, idx) => {
+    if (it.subtotal > maxSub) {
+      maxSub = it.subtotal;
+      maxIdx = idx;
+    }
+    const share =
+      subtotalItems > 0 ? roundCLP((it.subtotal / subtotalItems) * descuentoGlobalMonto) : 0;
+    const clampedShare = Math.min(it.subtotal, share);
+    remainingDesc = roundCLP(remainingDesc - clampedShare);
+    return {
+      ...it,
+      _globalShare: clampedShare,
+    };
+  });
+
+  if (afterGlobal.length > 0 && Math.abs(remainingDesc) >= 1) {
+    const target = afterGlobal[maxIdx];
+    target._globalShare = Math.min(
+      target.subtotal,
+      Math.max(0, roundCLP(target._globalShare + remainingDesc)),
+    );
+  }
+
+  const baseTotal = Math.max(0, roundCLP(subtotalItems - descuentoGlobalMonto));
+  const combinePct = (linePct: number) =>
+    descuentoGlobalPct > 0
+      ? Number(((1 - (1 - linePct / 100) * (1 - descuentoGlobalPct / 100)) * 100).toFixed(2))
+      : linePct;
+
+  if (!isFactura) {
+    const itemsFinal: ComputedDocumentLine[] = afterGlobal.map((it) => {
+      const totalLinea = Math.max(0, roundCLP(it.subtotal - it._globalShare));
+      const { _globalShare: _, ...rest } = it;
+      return {
+        ...rest,
+        tipoDocumento: 'boleta',
+        descuento: combinePct(it.descuento),
+        neto: 0,
+        iva: 0,
+        total: totalLinea,
+      };
+    });
+
+    return {
+      tipoDocumento: 'boleta',
+      subtotalItems,
+      descuentoGlobalPct,
+      descuentoGlobalMonto,
+      neto: 0,
+      iva: 0,
+      total: baseTotal,
+      items: itemsFinal,
+    };
+  }
+
+  const netoTotal = baseTotal;
+  const ivaTotal = roundCLP(netoTotal * 0.19);
+  const grandTotal = netoTotal + ivaTotal;
+
+  let sumNetoItems = 0;
+  let sumIvaItems = 0;
+  const itemsFactura: ComputedDocumentLine[] = afterGlobal.map((it) => {
+    const netoLinea = Math.max(0, roundCLP(it.subtotal - it._globalShare));
+    const ivaLinea = roundCLP(netoLinea * 0.19);
+    sumNetoItems += netoLinea;
+    sumIvaItems += ivaLinea;
+    const { _globalShare: _, ...rest } = it;
+    return {
+      ...rest,
+      tipoDocumento: 'factura',
+      descuento: combinePct(it.descuento),
+      neto: netoLinea,
+      iva: ivaLinea,
+      total: netoLinea + ivaLinea,
+    };
+  });
+
+  if (itemsFactura.length > 0) {
+    const diffNeto = netoTotal - sumNetoItems;
+    if (diffNeto !== 0) {
+      itemsFactura[maxIdx].neto = Math.max(0, itemsFactura[maxIdx].neto + diffNeto);
+    }
+    const diffIva = ivaTotal - sumIvaItems;
+    if (diffIva !== 0) {
+      itemsFactura[maxIdx].iva = Math.max(0, itemsFactura[maxIdx].iva + diffIva);
+    }
+    itemsFactura[maxIdx].total = itemsFactura[maxIdx].neto + itemsFactura[maxIdx].iva;
+  }
+
+  return {
+    tipoDocumento: 'factura',
+    subtotalItems,
+    descuentoGlobalPct,
+    descuentoGlobalMonto,
+    neto: netoTotal,
+    iva: ivaTotal,
+    total: grandTotal,
+    items: itemsFactura,
+  };
+}
+
+export interface ProjectFieldSummary {
+  totalAdvances: number;
+  totalSpent: number;
+  materialsSpent: number;
+  machinerySpent: number;
+  balance: number;
+  usagePercent: number;
+  materialsEstimated: number | null;
+  machineryEstimated: number | null;
+  materialsUsagePercent: number | null;
+  machineryUsagePercent: number | null;
+}
+
+export function calculateProjectFieldSummary(
+  project: FieldProject | null | undefined,
+  expenses: FieldExpense[],
+  advances: FieldAdvance[],
+): ProjectFieldSummary {
+  const totalAdvances = advances.reduce(
+    (acc, a) => acc + roundCLP(Math.max(0, a.amount)),
+    0,
+  );
+  let materialsSpent = 0;
+  let machinerySpent = 0;
+
+  for (const exp of expenses) {
+    const amt = roundCLP(Math.max(0, exp.amount));
+    if (exp.category === 'maquinarias_herramientas') {
+      machinerySpent += amt;
+    } else {
+      materialsSpent += amt;
+    }
+  }
+
+  const totalSpent = materialsSpent + machinerySpent;
+  const balance = totalAdvances - totalSpent;
+  const usagePercent =
+    totalAdvances > 0
+      ? Math.round((totalSpent / totalAdvances) * 100)
+      : totalSpent > 0
+        ? 100
+        : 0;
+
+  const materialsEstimated = project?.estMateriales ?? null;
+  const machineryEstimated = project?.estMaquinarias ?? null;
+
+  const materialsUsagePercent =
+    materialsEstimated !== null
+      ? materialsEstimated > 0
+        ? Math.round((materialsSpent / materialsEstimated) * 100)
+        : materialsSpent > 0
+          ? 100
+          : 0
+      : null;
+
+  const machineryUsagePercent =
+    machineryEstimated !== null
+      ? machineryEstimated > 0
+        ? Math.round((machinerySpent / machineryEstimated) * 100)
+        : machinerySpent > 0
+          ? 100
+          : 0
+      : null;
+
+  return {
+    totalAdvances,
+    totalSpent,
+    materialsSpent,
+    machinerySpent,
+    balance,
+    usagePercent,
+    materialsEstimated,
+    machineryEstimated,
+    materialsUsagePercent,
+    machineryUsagePercent,
+  };
+}

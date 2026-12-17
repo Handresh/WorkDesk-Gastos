@@ -1,0 +1,339 @@
+import type {
+  CatalogMaterial,
+  FieldAdvance,
+  FieldAdvanceInput,
+  FieldExpense,
+  FieldExpenseCategory,
+  FieldExpenseInput,
+  FieldProject,
+  FieldSnapshot,
+  Profile,
+} from '@/domain/types';
+import type { GastosRepository, RealtimeEvent } from '@/infrastructure/GastosRepository';
+import { getSupabaseClient } from './client';
+
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = /data:([^;]+);/.exec(header ?? '');
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(base64 ?? '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+export class SupabaseGastosRepository implements GastosRepository {
+  readonly environment = 'production' as const;
+  readonly mode = 'supabase' as const;
+
+  private get client() {
+    return getSupabaseClient();
+  }
+
+  async getCurrentUser(): Promise<Profile | null> {
+    const {
+      data: { user },
+    } = await this.client.auth.getUser();
+    if (!user) return null;
+
+    const { data, error } = await this.client
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
+    if (error || !data) return null;
+    return {
+      id: String(data.id),
+      fullName: String(data.full_name ?? ''),
+      email: String(data.email ?? ''),
+      role: data.role === 'admin' ? 'admin' : 'employee',
+      jobTitle: String(data.job_title ?? ''),
+      active: Boolean(data.active ?? true),
+    };
+  }
+
+  async signIn(email: string, password: string): Promise<Profile> {
+    const { error } = await this.client.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    const profile = await this.getCurrentUser();
+    if (!profile) {
+      throw new Error('Tu perfil aún no está habilitado en WorkDesk.');
+    }
+    if (!profile.active) {
+      await this.client.auth.signOut();
+      throw new Error('Tu cuenta se encuentra desactivada.');
+    }
+    return profile;
+  }
+
+  async signOut(): Promise<void> {
+    await this.client.auth.signOut();
+  }
+
+  async getSnapshot(): Promise<FieldSnapshot> {
+    const user = await this.getCurrentUser();
+    const isAdmin = user?.role === 'admin';
+
+    const [profilesRes, projectsRes, materialsRes, expensesRes, advancesRes] =
+      await Promise.all([
+        this.client.from('profiles').select('*').order('full_name'),
+        this.client
+          .from('projects')
+          .select(
+            'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
+          )
+          .order('updated_at', { ascending: false }),
+        this.client
+          .from('materials')
+          .select('id, code, name, unit, unit_price, category')
+          .order('name'),
+        this.client
+          .from('project_expenses')
+          .select('*')
+          .in('category', ['materiales', 'maquinarias_herramientas'])
+          .order('expense_date', { ascending: false }),
+        this.client
+          .from('project_advances')
+          .select('*')
+          .order('advance_date', { ascending: false }),
+      ]);
+
+    if (profilesRes.error) throw new Error(profilesRes.error.message);
+    if (projectsRes.error) throw new Error(projectsRes.error.message);
+    if (materialsRes.error) throw new Error(materialsRes.error.message);
+    if (expensesRes.error) throw new Error(expensesRes.error.message);
+    if (advancesRes.error) throw new Error(advancesRes.error.message);
+
+    const profiles: Profile[] = (profilesRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      fullName: String(row.full_name ?? ''),
+      email: String(row.email ?? ''),
+      role: row.role === 'admin' ? 'admin' : 'employee',
+      jobTitle: String(row.job_title ?? ''),
+      active: Boolean(row.active ?? true),
+    }));
+
+    const projects: FieldProject[] = (projectsRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      projectNumber: String(row.project_number ?? ''),
+      title: String(row.title ?? ''),
+      address: String(row.address ?? ''),
+      status: String(row.status ?? 'pendiente'),
+      estMateriales: isAdmin ? Number(row.est_materiales ?? 0) : null,
+      estMaquinarias: isAdmin ? Number(row.est_maquinarias_herramientas ?? 0) : null,
+    }));
+
+    const materials: CatalogMaterial[] = (materialsRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      code: String(row.code ?? ''),
+      name: String(row.name ?? ''),
+      unit: String(row.unit ?? 'Unid'),
+      unitPrice: Number(row.unit_price ?? 0),
+      category: String(row.category ?? 'General'),
+    }));
+
+    const expenses: FieldExpense[] = (expensesRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      projectId: String(row.project_id),
+      category: (row.category as FieldExpenseCategory) ?? 'materiales',
+      description: String(row.description ?? ''),
+      amount: Number(row.amount ?? 0),
+      date: String(row.expense_date ?? ''),
+      documentRef: String(row.document_ref ?? ''),
+      documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+      vendor: String(row.vendor ?? ''),
+      quantity: Number(row.quantity ?? 1),
+      unit: String(row.unit ?? 'Unid'),
+      unitPrice: Number(row.unit_price ?? 0),
+      discountPercent: Number(row.discount_percent ?? 0),
+      netAmount: Number(row.net_amount ?? 0),
+      taxAmount: Number(row.tax_amount ?? 0),
+      receiptPath: String(row.receipt_path ?? ''),
+      sourceApp: String(row.source_app ?? 'workdesk'),
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at ?? ''),
+    }));
+
+    const advances: FieldAdvance[] = (advancesRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      projectId: String(row.project_id),
+      amount: Number(row.amount ?? 0),
+      date: String(row.advance_date ?? ''),
+      description: String(row.description ?? 'Abono'),
+      method: row.method === 'transferencia' ? 'transferencia' : 'efectivo',
+      bank: String(row.bank ?? ''),
+      senderName: String(row.sender_name ?? ''),
+      operationNumber: String(row.operation_number ?? ''),
+      receiptPath: String(row.receipt_path ?? ''),
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at ?? ''),
+    }));
+
+    return { profiles, projects, materials, expenses, advances };
+  }
+
+  async addExpenses(inputs: FieldExpenseInput[]): Promise<FieldExpense[]> {
+    const user = await this.getCurrentUser();
+    if (!user) throw new Error('Debes iniciar sesión.');
+
+    const now = new Date().toISOString();
+    const rows = inputs.map((inp) => ({
+      id: createId(),
+      project_id: inp.projectId,
+      category: inp.category,
+      description: inp.description.trim(),
+      amount: Math.max(0, Math.round(inp.amount)),
+      expense_date: inp.date || now.slice(0, 10),
+      document_ref: inp.documentRef.trim(),
+      document_type: inp.documentType,
+      vendor: inp.vendor.trim(),
+      quantity: inp.quantity > 0 ? inp.quantity : 1,
+      unit: inp.unit.trim() || 'Unid',
+      unit_price: Math.max(0, Math.round(inp.unitPrice)),
+      discount_percent: Math.min(100, Math.max(0, inp.discountPercent)),
+      net_amount: Math.max(0, Math.round(inp.netAmount)),
+      tax_amount: Math.max(0, Math.round(inp.taxAmount)),
+      receipt_path: inp.receiptPath,
+      source_app: 'workdesk_gastos',
+      created_by: user.id,
+      created_at: now,
+    }));
+
+    const { error } = await this.client.from('project_expenses').insert(rows);
+    if (error) throw new Error(error.message);
+
+    return rows.map((r) => ({
+      id: r.id,
+      projectId: r.project_id,
+      category: r.category,
+      description: r.description,
+      amount: r.amount,
+      date: r.expense_date,
+      documentRef: r.document_ref,
+      documentType: r.document_type,
+      vendor: r.vendor,
+      quantity: r.quantity,
+      unit: r.unit,
+      unitPrice: r.unit_price,
+      discountPercent: r.discount_percent,
+      netAmount: r.net_amount,
+      taxAmount: r.tax_amount,
+      receiptPath: r.receipt_path,
+      sourceApp: r.source_app,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+    }));
+  }
+
+  async deleteExpense(expenseId: string): Promise<void> {
+    const { error } = await this.client.from('project_expenses').delete().eq('id', expenseId);
+    if (error) throw new Error(error.message);
+  }
+
+  async addAdvance(input: FieldAdvanceInput): Promise<FieldAdvance> {
+    const user = await this.getCurrentUser();
+    if (!user) throw new Error('Debes iniciar sesión.');
+
+    const now = new Date().toISOString();
+    const row = {
+      id: createId(),
+      project_id: input.projectId,
+      amount: Math.max(0, Math.round(input.amount)),
+      advance_date: input.date || now.slice(0, 10),
+      description: input.description.trim() || 'Abono',
+      method: input.method,
+      bank: input.bank.trim(),
+      sender_name: input.senderName.trim(),
+      operation_number: input.operationNumber.trim(),
+      receipt_path: input.receiptPath,
+      created_by: user.id,
+      created_at: now,
+    };
+
+    const { error } = await this.client.from('project_advances').insert(row);
+    if (error) throw new Error(error.message);
+
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      amount: row.amount,
+      date: row.advance_date,
+      description: row.description,
+      method: row.method,
+      bank: row.bank,
+      senderName: row.sender_name,
+      operationNumber: row.operation_number,
+      receiptPath: row.receipt_path,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+    };
+  }
+
+  async deleteAdvance(advanceId: string): Promise<void> {
+    const { error } = await this.client.from('project_advances').delete().eq('id', advanceId);
+    if (error) throw new Error(error.message);
+  }
+
+  async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
+    if (!dataUrl) return '';
+    const user = await this.getCurrentUser();
+    if (!user) throw new Error('Debes iniciar sesión para subir comprobantes.');
+
+    const filePath = `${user.id}/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+    const blob = dataUrlToBlob(dataUrl);
+
+    const { error } = await this.client.storage.from('receipts').upload(filePath, blob, {
+      contentType: 'image/jpeg',
+      upsert: false,
+    });
+    if (error) throw new Error(`Error subiendo foto: ${error.message}`);
+    return filePath;
+  }
+
+  async getReceiptImageUrl(receiptPath: string): Promise<string | null> {
+    if (!receiptPath) return null;
+    if (receiptPath.startsWith('data:') || receiptPath.startsWith('http')) {
+      return receiptPath;
+    }
+    const { data, error } = await this.client.storage
+      .from('receipts')
+      .createSignedUrl(receiptPath, 3600);
+    if (error || !data?.signedUrl) {
+      throw new Error('No se pudo cargar la imagen del comprobante.');
+    }
+    return data.signedUrl;
+  }
+
+  subscribe(listener: (event: RealtimeEvent) => void): () => void {
+    const tables = ['projects', 'project_expenses', 'project_advances', 'materials'];
+    const channel = this.client.channel('workdesk-gastos-realtime');
+    for (const table of tables) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+        listener({
+          summary: 'Sincronización en vivo con WorkDesk',
+          timestamp: new Date().toISOString(),
+        });
+      });
+    }
+    channel.subscribe();
+
+    return () => {
+      void this.client.removeChannel(channel);
+    };
+  }
+}
