@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, ImagePlus, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Camera, Image, Plus, RotateCcw, ScanLine, Sparkles, Trash2, X } from 'lucide-react';
 import { COMMON_UNITS, formatCLP, getTodayISO, roundCLP } from '@/domain/currency';
 import { computeDocumentTotals } from '@/domain/receiptCalculator';
 import type { DocumentType, FieldExpenseCategory } from '@/domain/types';
@@ -27,6 +27,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  const [step, setStep] = useState<'capture' | 'review'>('capture');
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -38,6 +39,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
   const [lines, setLines] = useState<DraftLine[]>([]);
 
   const resetForm = () => {
+    setStep('capture');
     setPreviewUrl('');
     setDocType('boleta');
     setVendor('');
@@ -48,6 +50,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
   };
 
   const handleClose = () => {
+    if (scanning || saving) return;
     resetForm();
     onClose();
   };
@@ -75,6 +78,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
           subtotal: it.subtotal,
         })),
       );
+      setStep('review');
       notify(`IA detectó ${result.items.length} ítem(s)`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Error analizando la imagen', 'error');
@@ -141,44 +145,162 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
           receiptPath,
         })),
       );
-      handleClose();
+      resetForm();
+      onClose();
     } finally {
       setSaving(false);
     }
   };
 
+  if (!open) return null;
+
+  const hiddenInputs = (
+    <>
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          void processFile(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          void processFile(e.target.files?.[0]);
+          e.target.value = '';
+        }}
+      />
+    </>
+  );
+
+  if (step === 'capture') {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-md sm:items-center sm:p-4"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) handleClose();
+        }}
+      >
+        {hiddenInputs}
+        <div className="w-full max-w-md rounded-t-[28px] bg-white p-5 pb-7 shadow-2xl sm:rounded-[28px]">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-bold tracking-tight text-[#1D1D1F]">
+              Escanear Boleta con Cámara
+            </h2>
+            <button
+              type="button"
+              disabled={scanning}
+              onClick={handleClose}
+              aria-label="Cerrar"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/[0.06] text-[#1D1D1F] transition hover:bg-black/[0.1] disabled:opacity-40"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-dashed border-[#007AFF]/25 bg-[#F8FAFC] px-5 py-7 text-center">
+            {scanning ? (
+              <div className="flex flex-col items-center">
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt="Boleta capturada"
+                    className="mb-4 h-24 w-24 rounded-xl border border-black/10 object-cover shadow-sm"
+                  />
+                )}
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#007AFF]/12 text-[#007AFF]">
+                  <Sparkles className="h-6 w-6 animate-pulse" />
+                </div>
+                <p className="mt-3 text-[15px] font-bold text-[#1D1D1F]">
+                  Analizando boleta con IA…
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-[#6E6E73]">
+                  Extrayendo fecha, comercio y detalle de ítems en CLP…
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#007AFF]/12 text-[#007AFF]">
+                  <ScanLine className="h-7 w-7" />
+                </div>
+                <h3 className="mt-4 text-[15px] font-bold text-[#1D1D1F]">
+                  Fotografía o sube tu boleta
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#6E6E73]">
+                  La IA leerá automáticamente la fecha, el comercio y cada material por detalle para
+                  que solo confirmes.
+                </p>
+
+                <div className="mt-5 grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => cameraRef.current?.click()}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#007AFF] px-4 py-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0066D6] active:scale-[0.98]"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span>Tomar Foto</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-black/10 bg-white px-4 py-3 text-xs font-semibold text-[#1D1D1F] shadow-sm transition hover:bg-black/[0.03] active:scale-[0.98]"
+                  >
+                    <Image className="h-4 w-4" />
+                    <span>Galería</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Modal
       open={open}
       onClose={handleClose}
-      title="Escanear Boleta o Factura con IA"
+      title="Confirmar Boleta o Factura"
       subtitle={
         activeProject
           ? `Proyecto: ${activeProject.projectNumber} — ${activeProject.title}`
           : undefined
       }
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-3xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs text-[#48484A]">
             {lines.length > 0 && (
               <span>
                 Total documento:{' '}
-                <strong className="text-sm text-[#0D9488]">{formatCLP(computed.total)}</strong>
+                <strong className="text-sm text-[#007AFF]">{formatCLP(computed.total)}</strong>
                 {docType === 'factura' &&
                   ` (Neto ${formatCLP(computed.neto)} + IVA ${formatCLP(computed.iva)})`}
               </span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={handleClose} className="mac-btn-secondary">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleClose}
+              className="mac-btn-secondary"
+            >
               Cancelar
             </button>
             <button
               type="button"
               disabled={saving || scanning || lines.length === 0}
               onClick={() => void handleSave()}
-              className="mac-btn-primary"
+              className="inline-flex items-center justify-center rounded-[10px] bg-[#007AFF] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#0066D6] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? 'Guardando…' : `Guardar ${lines.length} gasto(s)`}
             </button>
@@ -186,69 +308,33 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
         </div>
       }
     >
+      {hiddenInputs}
       <div className="space-y-4">
-        {/* Selector cámara / archivo */}
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={cameraRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            className="hidden"
-            onChange={(e) => {
-              void processFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              void processFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            disabled={scanning}
-            onClick={() => cameraRef.current?.click()}
-            className="mac-btn-primary"
-          >
-            <Camera className="h-4 w-4" />
-            <span>{scanning ? 'Analizando con IA…' : 'Tomar foto'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={scanning}
-            onClick={() => fileRef.current?.click()}
-            className="mac-btn-secondary"
-          >
-            <ImagePlus className="h-4 w-4" />
-            <span>Subir imagen</span>
-          </button>
-          {scanning && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D9488]">
-              <Sparkles className="h-4 w-4 animate-pulse" />
-              Extrayendo ítems y montos en CLP…
-            </span>
-          )}
-        </div>
-
         {previewUrl && (
-          <div className="flex items-center gap-3 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2.5">
-            <img
-              src={previewUrl}
-              alt="Vista previa boleta"
-              className="h-16 w-16 rounded-lg object-cover"
-            />
-            <div className="text-xs text-[#48484A]">
-              <p className="font-semibold text-[#1D1D1F]">Imagen lista para respaldo en la nube</p>
-              <p className="text-[11px] text-[#6E6E73]">
-                Se guardará adjunta y podrás verla también desde WorkDesk.
-              </p>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <img
+                src={previewUrl}
+                alt="Vista previa boleta"
+                className="h-14 w-14 shrink-0 rounded-lg object-cover"
+              />
+              <div className="min-w-0 text-xs text-[#48484A]">
+                <p className="truncate font-semibold text-[#1D1D1F]">
+                  Imagen lista para respaldo en la nube
+                </p>
+                <p className="text-[11px] text-[#6E6E73]">
+                  Se guardará adjunta y podrás verla también desde WorkDesk.
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="mac-btn-secondary shrink-0 !px-2.5 !py-1.5 text-xs"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Escanear otra</span>
+            </button>
           </div>
         )}
 
@@ -329,101 +415,94 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
                   },
                 ])
               }
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#0D9488] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#007AFF] hover:underline"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Agregar línea</span>
             </button>
           </div>
 
-          {lines.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-black/15 py-8 text-center text-xs text-[#6E6E73]">
-              Toma una foto o sube una boleta/factura para que la IA complete las líneas
-              automáticamente.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {lines.map((line, idx) => (
-                <div
-                  key={idx}
-                  className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
-                >
-                  <div className="col-span-6 sm:col-span-3">
-                    <select
-                      className="mac-input !py-1.5 text-xs"
-                      value={line.categoria}
-                      onChange={(e) =>
-                        updateLine(idx, {
-                          categoria: e.target.value as FieldExpenseCategory,
-                        })
-                      }
-                    >
-                      <option value="materiales">Materiales</option>
-                      <option value="maquinarias_herramientas">Maq. y herram.</option>
-                    </select>
-                  </div>
-                  <div className="col-span-6 sm:col-span-3">
-                    <input
-                      className="mac-input !py-1.5 text-xs"
-                      placeholder="Descripción"
-                      value={line.nombre}
-                      onChange={(e) => updateLine(idx, { nombre: e.target.value })}
-                    />
-                  </div>
-                  <div className="col-span-3 sm:col-span-1">
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      className="mac-input !py-1.5 text-right text-xs"
-                      value={line.cantidad}
-                      onChange={(e) =>
-                        updateLine(idx, { cantidad: Number(e.target.value) || 0 })
-                      }
-                    />
-                  </div>
-                  <div className="col-span-3 sm:col-span-2">
-                    <select
-                      className="mac-input !py-1.5 text-xs"
-                      value={line.unidad}
-                      onChange={(e) => updateLine(idx, { unidad: e.target.value })}
-                    >
-                      {!COMMON_UNITS.includes(line.unidad as (typeof COMMON_UNITS)[number]) && (
-                        <option value={line.unidad}>{line.unidad}</option>
-                      )}
-                      {COMMON_UNITS.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-span-4 sm:col-span-2">
-                    <input
-                      type="number"
-                      min={0}
-                      step="1"
-                      className="mac-input !py-1.5 text-right text-xs"
-                      value={line.valorUnitario}
-                      onChange={(e) =>
-                        updateLine(idx, { valorUnitario: Number(e.target.value) || 0 })
-                      }
-                    />
-                  </div>
-                  <div className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
-                    <button
-                      type="button"
-                      onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                      className="rounded p-1 text-[#8E8E93] hover:text-[#FF3B30]"
-                      title="Quitar línea"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+          <div className="space-y-2">
+            {lines.map((line, idx) => (
+              <div
+                key={idx}
+                className="grid grid-cols-12 items-center gap-2 rounded-xl border border-black/[0.07] bg-[#FAFAFC] p-2"
+              >
+                <div className="col-span-6 sm:col-span-3">
+                  <select
+                    className="mac-input !py-1.5 text-xs"
+                    value={line.categoria}
+                    onChange={(e) =>
+                      updateLine(idx, {
+                        categoria: e.target.value as FieldExpenseCategory,
+                      })
+                    }
+                  >
+                    <option value="materiales">Materiales</option>
+                    <option value="maquinarias_herramientas">Maq. y herram.</option>
+                  </select>
                 </div>
-              ))}
-            </div>
-          )}
+                <div className="col-span-6 sm:col-span-3">
+                  <input
+                    className="mac-input !py-1.5 text-xs"
+                    placeholder="Descripción"
+                    value={line.nombre}
+                    onChange={(e) => updateLine(idx, { nombre: e.target.value })}
+                  />
+                </div>
+                <div className="col-span-3 sm:col-span-1">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className="mac-input !py-1.5 text-right text-xs"
+                    value={line.cantidad}
+                    onChange={(e) =>
+                      updateLine(idx, { cantidad: Number(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div className="col-span-3 sm:col-span-2">
+                  <select
+                    className="mac-input !py-1.5 text-xs"
+                    value={line.unidad}
+                    onChange={(e) => updateLine(idx, { unidad: e.target.value })}
+                  >
+                    {!COMMON_UNITS.includes(line.unidad as (typeof COMMON_UNITS)[number]) && (
+                      <option value={line.unidad}>{line.unidad}</option>
+                    )}
+                    {COMMON_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="col-span-4 sm:col-span-2">
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    className="mac-input !py-1.5 text-right text-xs"
+                    value={line.valorUnitario}
+                    onChange={(e) =>
+                      updateLine(idx, { valorUnitario: Number(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div className="col-span-2 flex items-center justify-end gap-1 sm:col-span-1">
+                  <button
+                    type="button"
+                    onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                    className="rounded p-1 text-[#8E8E93] hover:text-[#FF3B30]"
+                    title="Quitar línea"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </Modal>
