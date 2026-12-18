@@ -4,7 +4,57 @@ import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from '@/infrastructure/supabase/client';
 
 const LOCAL_KEY_STORAGE = 'workdesk_gastos_gemini_key_v1';
-const DIRECT_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+const DIRECT_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
+];
+
+function isModelUnavailableError(status: number, message: string): boolean {
+  return (
+    status === 404 ||
+    status === 429 ||
+    /no longer available|not found|deprecated|not supported/i.test(message)
+  );
+}
+
+async function discoverFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      headers: { 'x-goog-api-key': apiKey },
+    });
+    if (!res.ok) return [];
+    const payload = (await res.json().catch(() => null)) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    } | null;
+    const rawModels = Array.isArray(payload?.models) ? payload.models : [];
+
+    const candidates = rawModels
+      .filter((m) => {
+        const name = (m.name ?? '').toLowerCase();
+        const methods = m.supportedGenerationMethods ?? [];
+        return (
+          name.includes('gemini') &&
+          name.includes('flash') &&
+          !/tts|image|audio|embedding|live/i.test(name) &&
+          methods.includes('generateContent')
+        );
+      })
+      .map((m) => String(m.name).replace(/^models\//, ''));
+
+    const scoreModel = (id: string) => {
+      const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
+      const ver = verMatch ? parseFloat(verMatch[1]) : 0;
+      const liteBonus = id.includes('flash-lite') ? 0.05 : 0;
+      return ver + liteBonus;
+    };
+
+    return Array.from(new Set(candidates)).sort((a, b) => scoreModel(b) - scoreModel(a));
+  } catch {
+    return [];
+  }
+}
 
 export function getLocalGeminiApiKey(): string {
   if (typeof localStorage === 'undefined') return '';
@@ -127,33 +177,49 @@ async function callDirectGemini(
   responseSchema?: unknown,
 ): Promise<{ text: string; model: string }> {
   let lastError = 'No se pudo contactar a Gemini API.';
+  const tried = new Set<string>();
 
-  for (const model of DIRECT_MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-    const body: Record<string, unknown> = { contents: [{ role: 'user', parts }] };
-    if (responseSchema) {
-      body.generationConfig = { responseMimeType: 'application/json', responseSchema };
+  const tryModels = async (models: string[]): Promise<{ text: string; model: string } | null> => {
+    for (const model of models) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const body: Record<string, unknown> = { contents: [{ role: 'user', parts }] };
+      if (responseSchema) {
+        body.generationConfig = { responseMimeType: 'application/json', responseSchema };
+      }
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+      });
+
+      const payload = await res.json().catch(() => null);
+      if (res.ok) {
+        const text = payload?.candidates?.[0]?.content?.parts
+          ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+          .map((p: { text: string }) => p.text)
+          .join('');
+        return { text: text || '', model };
+      }
+
+      lastError = payload?.error?.message || `Error Gemini (${res.status})`;
+      if (!isModelUnavailableError(res.status, lastError)) {
+        throw new Error(lastError);
+      }
     }
+    return null;
+  };
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body),
-    });
+  const directResult = await tryModels(DIRECT_MODELS);
+  if (directResult) return directResult;
 
-    const payload = await res.json().catch(() => null);
-    if (res.ok) {
-      const text = payload?.candidates?.[0]?.content?.parts
-        ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
-        .map((p: { text: string }) => p.text)
-        .join('');
-      return { text: text || '', model };
-    }
-
-    lastError = payload?.error?.message || `Error Gemini (${res.status})`;
-    if (res.status !== 404 && res.status !== 429) {
-      throw new Error(lastError);
-    }
+  const discovered = (await discoverFlashModels(apiKey)).filter((m) => !tried.has(m)).slice(0, 3);
+  if (discovered.length > 0) {
+    const discoveredResult = await tryModels(discovered);
+    if (discoveredResult) return discoveredResult;
   }
 
   throw new Error(lastError);
@@ -163,8 +229,12 @@ async function invokeHybridAi(
   mode: 'ping' | 'receipt' | 'transfer',
   payload?: { base64Data?: string; mimeType?: string },
 ): Promise<{ raw: unknown; source: 'supabase' | 'local'; model: string }> {
-  const { mode: dataMode } = getAppConfig();
+  const { mode: dataMode, environment } = getAppConfig();
   const localKey = getLocalGeminiApiKey();
+
+  if (environment === 'demo' && localKey) {
+    return runLocalFallback(localKey, mode, payload);
+  }
 
   if (dataMode === 'supabase') {
     const client = getSupabaseClient();
