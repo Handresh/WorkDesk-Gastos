@@ -38,6 +38,17 @@ export function formatDateCL(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatDateNumericCL(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const normalized = dateStr.length === 10 ? `${dateStr}T12:00:00` : dateStr;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  const d = String(parsed.getDate()).padStart(2, '0');
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const y = parsed.getFullYear();
+  return `${d}/${m}/${y}`;
+}
+
 export function getTodayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

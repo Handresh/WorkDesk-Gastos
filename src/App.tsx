@@ -42,7 +42,7 @@ const GastosShell: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F5F5F7] pb-20">
       <AppHeader />
-      <main className="mx-auto max-w-4xl p-4 sm:p-6">
+      <main className="mx-auto max-w-2xl px-4 pt-4 pb-24 sm:px-6">
         {activeTab === 'summary' && (
           <SummaryTab
             onOpenScanner={() => setScannerOpen(true)}

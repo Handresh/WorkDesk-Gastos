@@ -1,4 +1,4 @@
-import { roundCLP } from './currency';
+import { formatCLP, formatNumberEsCL, roundCLP } from './currency';
 import type {
   DocumentType,
   FieldAdvance,
@@ -253,4 +253,67 @@ export function calculateProjectFieldSummary(
     materialsUsagePercent,
     machineryUsagePercent,
   };
+}
+
+export interface RecentMovement {
+  id: string;
+  kind: 'advance' | 'expense';
+  title: string;
+  amount: number;
+  date: string;
+  createdAt: string;
+  badgeLabel: string;
+  detailText: string;
+  receiptPath: string;
+}
+
+export function buildRecentMovements(
+  expenses: FieldExpense[],
+  advances: FieldAdvance[],
+  limit = 10,
+): RecentMovement[] {
+  const advanceItems: RecentMovement[] = advances.map((adv) => ({
+    id: `adv-${adv.id}`,
+    kind: 'advance',
+    title:
+      adv.description?.trim() ||
+      (adv.method === 'transferencia' ? 'Transferencia' : 'Abono en efectivo'),
+    amount: Math.abs(roundCLP(adv.amount)),
+    date: adv.date || '',
+    createdAt: adv.createdAt || '',
+    badgeLabel: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+    detailText: [adv.bank, adv.senderName].filter(Boolean).join(' · '),
+    receiptPath: adv.receiptPath || '',
+  }));
+
+  const expenseItems: RecentMovement[] = expenses.map((exp) => {
+    const hasDetailedQty =
+      exp.quantity > 0 && exp.unitPrice > 0 && (exp.quantity !== 1 || exp.unit !== 'Unid');
+    const detailText = hasDetailedQty
+      ? `${formatNumberEsCL(exp.quantity)} ${exp.unit} × ${formatCLP(exp.unitPrice)}`
+      : exp.vendor ||
+        (exp.documentRef
+          ? `${exp.documentType === 'factura' ? 'Fact.' : 'Bol.'} ${exp.documentRef}`
+          : '');
+
+    return {
+      id: `exp-${exp.id}`,
+      kind: 'expense',
+      title: exp.description || 'Gasto registrado',
+      amount: Math.abs(roundCLP(exp.amount)),
+      date: exp.date || '',
+      createdAt: exp.createdAt || '',
+      badgeLabel: exp.category === 'maquinarias_herramientas' ? 'Maq. y herram.' : 'Materiales',
+      detailText,
+      receiptPath: exp.receiptPath || '',
+    };
+  });
+
+  return [...advanceItems, ...expenseItems]
+    .sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return b.createdAt.localeCompare(a.createdAt);
+    })
+    .slice(0, Math.max(0, limit));
 }

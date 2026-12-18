@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatCLP, parseLocalizedNumber } from '../currency';
+import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
 import { buildProjectCsv } from '../csvExporter';
-import { calculateProjectFieldSummary, computeDocumentTotals } from '../receiptCalculator';
+import {
+  buildRecentMovements,
+  calculateProjectFieldSummary,
+  computeDocumentTotals,
+} from '../receiptCalculator';
 import type { FieldAdvance, FieldExpense, FieldProject } from '../types';
 
 describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
@@ -129,5 +133,91 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     const csv = buildProjectCsv(project, expenses, advances);
     expect(csv).toContain('PROY-2026-001');
     expect(csv).toContain('Maquinarias y herramientas');
+  });
+
+  it('formatea fechas numéricas y construye últimos movimientos ordenados', () => {
+    expect(formatDateNumericCL('2026-12-17')).toBe('17/12/2026');
+    expect(formatDateNumericCL('')).toBe('—');
+
+    const expenses: FieldExpense[] = [
+      {
+        id: 'e1',
+        projectId: 'p1',
+        category: 'materiales',
+        description: 'Saco cemento',
+        amount: 11000,
+        date: '2026-12-16',
+        documentRef: '123',
+        documentType: 'boleta',
+        vendor: 'Sodimac',
+        quantity: 2,
+        unit: 'saco',
+        unitPrice: 5500,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: 'p1/foto.jpg',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-16T10:00:00Z',
+      },
+      {
+        id: 'e2',
+        projectId: 'p1',
+        category: 'maquinarias_herramientas',
+        description: 'Arriendo taladro',
+        amount: 15000,
+        date: '2026-12-17',
+        documentRef: '',
+        documentType: 'boleta',
+        vendor: 'MaqSur',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 15000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-17T09:00:00Z',
+      },
+    ];
+
+    const advances: FieldAdvance[] = [
+      {
+        id: 'a1',
+        projectId: 'p1',
+        amount: 30000,
+        date: '2026-12-17',
+        description: 'Abono terreno',
+        method: 'efectivo',
+        bank: '',
+        senderName: 'Admin',
+        operationNumber: '',
+        receiptPath: '',
+        createdBy: 'u1',
+        createdAt: '2026-12-17T12:00:00Z',
+      },
+    ];
+
+    const movements = buildRecentMovements(expenses, advances, 2);
+    expect(movements).toHaveLength(2);
+    expect(movements[0]).toMatchObject({
+      kind: 'advance',
+      title: 'Abono terreno',
+      badgeLabel: 'Efectivo',
+      amount: 30000,
+    });
+    expect(movements[1]).toMatchObject({
+      kind: 'expense',
+      title: 'Arriendo taladro',
+      badgeLabel: 'Maq. y herram.',
+      detailText: 'MaqSur',
+    });
+
+    const allMovements = buildRecentMovements(expenses, advances, 10);
+    expect(allMovements[2].detailText).toBe('2 saco × $5.500');
+    expect(allMovements[2].receiptPath).toBe('p1/foto.jpg');
   });
 });
