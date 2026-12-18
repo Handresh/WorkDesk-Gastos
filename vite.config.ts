@@ -9,9 +9,11 @@ function normalizeBasePath(raw?: string): string {
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const isDemo = mode === 'demo' || process.env.VITE_APP_ENV === 'demo';
-  const basePath = normalizeBasePath(process.env.VITE_BASE_PATH);
+  const defaultBase =
+    command === 'build' ? (isDemo ? '/WorkDesk-Gastos/demo/' : '/WorkDesk-Gastos/') : '/';
+  const basePath = normalizeBasePath(process.env.VITE_BASE_PATH || defaultBase);
   const buildId = process.env.VITE_BUILD_ID || new Date().toISOString();
 
   return {
