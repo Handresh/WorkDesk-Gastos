@@ -16,8 +16,8 @@ export const AppHeader: React.FC = () => {
   if (!currentUser || !snapshot) return null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-[#F5F5F7]/90 px-4 pt-3 pb-3 backdrop-blur-lg sm:px-6">
-      <div className="mx-auto max-w-2xl space-y-2">
+    <header className="sticky top-0 z-30 w-full border-b border-black/[0.06] bg-[#F5F5F7]/90 px-4 pt-3 pb-3 backdrop-blur-lg sm:px-6">
+      <div className="mx-auto min-w-0 max-w-2xl space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6E6E73]">
             CONTROL DE GASTOS
@@ -41,12 +41,12 @@ export const AppHeader: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2">
           <select
             aria-label="Proyecto activo"
             value={activeProjectId}
             onChange={(e) => setActiveProjectId(e.target.value)}
-            className="flex-1 rounded-xl border border-transparent bg-black/[0.05] px-3.5 py-2.5 text-sm font-semibold text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
+            className="min-w-0 w-full flex-1 truncate rounded-xl border border-transparent bg-black/[0.05] px-3.5 py-2.5 text-sm font-semibold text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
           >
             {snapshot.projects.length === 0 ? (
               <option value="">Sin proyectos asignados</option>

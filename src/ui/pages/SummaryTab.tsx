@@ -64,7 +64,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
       <section className="rounded-[24px] bg-[#1C1C1E] p-5 text-white shadow-[0_14px_32px_rgba(0,0,0,0.16)]">
         <p className="text-xs font-medium text-[#A1A1A6]">Balance disponible</p>
         <p
-          className={`mt-1 text-[34px] font-bold leading-tight tracking-tight tabular-nums ${
+          className={`mt-1 break-words text-3xl font-bold leading-tight tracking-tight tabular-nums sm:text-[34px] ${
             negativeBalance ? 'text-[#FF6961]' : 'text-white'
           }`}
         >
@@ -72,15 +72,15 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.06] px-3.5 py-3">
+          <div className="min-w-0 rounded-2xl border border-white/[0.08] bg-white/[0.06] px-3.5 py-3">
             <p className="text-[11px] font-medium text-[#A1A1A6]">Total Abonos</p>
-            <p className="mt-1 text-lg font-bold tracking-tight text-white tabular-nums">
+            <p className="mt-1 truncate text-base font-bold tracking-tight text-white tabular-nums sm:text-lg">
               {formatCLP(summary.totalAdvances)}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-white/[0.06] px-3.5 py-3">
+          <div className="min-w-0 rounded-2xl border border-white/[0.08] bg-white/[0.06] px-3.5 py-3">
             <p className="text-[11px] font-medium text-[#A1A1A6]">Total Gastos</p>
-            <p className="mt-1 text-lg font-bold tracking-tight text-white tabular-nums">
+            <p className="mt-1 truncate text-base font-bold tracking-tight text-white tabular-nums sm:text-lg">
               {formatCLP(summary.totalSpent)}
             </p>
           </div>
@@ -93,7 +93,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
           />
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#A1A1A6]">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-[#A1A1A6]">
           <span>{summary.usagePercent}% de abonos gastados</span>
           <span>
             {projectAdvances.length} {projectAdvances.length === 1 ? 'abono' : 'abonos'} ·{' '}
@@ -103,38 +103,38 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
       </section>
 
       {/* Acciones rápidas */}
-      <section className="grid grid-cols-3 gap-3">
+      <section className="grid grid-cols-3 gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={onOpenAdvance}
-          className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-black/[0.06] bg-white px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition hover:bg-black/[0.02] active:scale-[0.98]"
+          className="flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-2xl border border-black/[0.06] bg-white px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition hover:bg-black/[0.02] active:scale-[0.98]"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/[0.05] text-[#1D1D1F]">
             <ArrowDownCircle className="h-5 w-5" />
           </span>
-          <span className="text-xs font-semibold text-[#1D1D1F]">Abono</span>
+          <span className="text-xs font-semibold leading-tight text-[#1D1D1F]">Abono</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenManual}
-          className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-black/[0.06] bg-white px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition hover:bg-black/[0.02] active:scale-[0.98]"
+          className="flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-2xl border border-black/[0.06] bg-white px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition hover:bg-black/[0.02] active:scale-[0.98]"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/[0.05] text-[#1D1D1F]">
             <PlusSquare className="h-5 w-5" />
           </span>
-          <span className="text-xs font-semibold text-[#1D1D1F]">Gasto Manual</span>
+          <span className="text-xs font-semibold leading-tight text-[#1D1D1F]">Gasto Manual</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenScanner}
-          className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/[0.08] px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,122,255,0.08)] transition hover:bg-[#007AFF]/[0.12] active:scale-[0.98]"
+          className="flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#007AFF]/25 bg-[#007AFF]/[0.08] px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,122,255,0.08)] transition hover:bg-[#007AFF]/[0.12] active:scale-[0.98]"
         >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#007AFF] text-white shadow-sm">
             <ScanLine className="h-5 w-5" />
           </span>
-          <span className="text-xs font-semibold text-[#007AFF]">Escanear Boleta</span>
+          <span className="text-xs font-semibold leading-tight text-[#007AFF]">Escanear Boleta</span>
         </button>
       </section>
 
@@ -155,10 +155,12 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
               return (
                 <div
                   key={m.id}
-                  className="rounded-2xl border border-black/[0.05] bg-white px-4 py-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)]"
+                  className="min-w-0 rounded-2xl border border-black/[0.05] bg-white px-4 py-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.03)]"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm font-semibold leading-snug text-[#1D1D1F]">{m.title}</p>
+                    <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-[#1D1D1F]">
+                      {m.title}
+                    </p>
                     <span
                       className={`shrink-0 text-sm font-bold tabular-nums ${
                         isAdvance ? 'text-[#1E8E3E]' : 'text-[#D93025]'

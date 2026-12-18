@@ -7,7 +7,7 @@ export const ToastContainer: React.FC = () => {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed right-3 top-16 z-50 flex w-full max-w-xs flex-col gap-2">
+    <div className="pointer-events-none fixed right-3 top-16 z-50 flex w-full max-w-[calc(100vw-1.5rem)] flex-col gap-2 sm:max-w-xs">
       {toasts.map((toast) => (
         <div
           key={toast.id}

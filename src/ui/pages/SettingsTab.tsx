@@ -89,7 +89,7 @@ export const SettingsTab: React.FC = () => {
             Gemini API Key de respaldo (opcional en Producción)
           </label>
           <div className="flex flex-wrap gap-2">
-            <div className="relative min-w-[200px] flex-1">
+            <div className="relative min-w-0 w-full flex-1 sm:min-w-[200px]">
               <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E8E93]" />
               <input
                 type="password"
@@ -165,7 +165,7 @@ export const SettingsTab: React.FC = () => {
               aria-label="Cambiar cuenta demo"
               value={currentUser.id}
               onChange={(e) => void switchDemoUser(e.target.value)}
-              className="mac-input max-w-xs text-xs"
+              className="mac-input min-w-0 w-full max-w-full text-xs sm:max-w-xs"
             >
               {snapshot.profiles.map((p) => (
                 <option key={p.id} value={p.id}>
