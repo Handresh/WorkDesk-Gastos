@@ -159,7 +159,7 @@ export const SettingsTab: React.FC = () => {
           )}
         </div>
 
-        {environment === 'demo' && (
+        {environment === 'demo' && mode === 'local' && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
             <select
               aria-label="Cambiar cuenta demo"

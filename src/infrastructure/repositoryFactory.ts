@@ -7,8 +7,8 @@ let repoInstance: GastosRepository | null = null;
 
 export function getGastosRepository(): GastosRepository {
   if (repoInstance) return repoInstance;
-  const { mode } = getAppConfig();
+  const { mode, environment } = getAppConfig();
   repoInstance =
-    mode === 'supabase' ? new SupabaseGastosRepository() : new LocalGastosRepository();
+    mode === 'supabase' ? new SupabaseGastosRepository(environment) : new LocalGastosRepository();
   return repoInstance;
 }

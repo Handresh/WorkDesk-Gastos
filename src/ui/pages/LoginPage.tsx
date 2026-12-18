@@ -3,7 +3,7 @@ import { Lock, Receipt } from 'lucide-react';
 import { useGastos } from '@/state/GastosContext';
 
 export const LoginPage: React.FC = () => {
-  const { signIn } = useGastos();
+  const { signIn, environment } = useGastos();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -25,9 +25,18 @@ export const LoginPage: React.FC = () => {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0D9488] text-white shadow-sm">
             <Receipt className="h-6 w-6" />
           </div>
-          <h1 className="text-lg font-semibold text-[#1D1D1F]">WorkDesk Gastos</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold text-[#1D1D1F]">WorkDesk Gastos</h1>
+            {environment === 'demo' && (
+              <span className="rounded-full border border-[#FF9500]/30 bg-[#FF9500]/15 px-2 py-0.5 text-[10px] font-semibold text-[#B25E00]">
+                PRUEBA (DEMO)
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-xs text-[#6E6E73]">
-            Ingresa con tu misma cuenta de WorkDesk para rendir materiales, maquinarias y abonos.
+            {environment === 'demo'
+              ? 'Entorno de prueba conectado en tiempo real con WorkDesk Demo.'
+              : 'Ingresa con tu misma cuenta de WorkDesk para rendir materiales, maquinarias y abonos.'}
           </p>
         </div>
 

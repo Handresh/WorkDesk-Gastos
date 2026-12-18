@@ -1,4 +1,5 @@
 import type {
+  AppEnvironment,
   CatalogMaterial,
   FieldAdvance,
   FieldAdvanceInput,
@@ -32,8 +33,12 @@ function dataUrlToBlob(dataUrl: string): Blob {
 }
 
 export class SupabaseGastosRepository implements GastosRepository {
-  readonly environment = 'production' as const;
+  readonly environment: AppEnvironment;
   readonly mode = 'supabase' as const;
+
+  constructor(environment: AppEnvironment = 'production') {
+    this.environment = environment;
+  }
 
   private get client() {
     return getSupabaseClient();
