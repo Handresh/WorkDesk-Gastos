@@ -138,15 +138,38 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     })();
 
+    return () => {
+      active = false;
+    };
+  }, [notify, repo, syncForUser]);
+
+  const currentUserId = currentUser?.id;
+
+  useEffect(() => {
+    if (!currentUserId) return;
+
     const unsubscribe = repo.subscribe(() => {
       void refreshData(true);
     });
 
-    return () => {
-      active = false;
-      unsubscribe();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshData(true);
+      }
     };
-  }, [notify, refreshData, repo, syncForUser]);
+    const handleOnline = () => {
+      void refreshData(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [currentUserId, refreshData, repo]);
 
   const runAction = useCallback(
     async (action: () => Promise<void>, successMessage?: string) => {

@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import type {
   AppEnvironment,
   CatalogMaterial,
@@ -326,19 +327,56 @@ export class SupabaseGastosRepository implements GastosRepository {
 
   subscribe(listener: (event: RealtimeEvent) => void): () => void {
     const tables = ['projects', 'project_expenses', 'project_advances', 'materials'];
-    const channel = this.client.channel('workdesk-gastos-realtime');
-    for (const table of tables) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+    let disposed = false;
+    let channel: RealtimeChannel | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerUpdate = () => {
+      if (disposed) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (disposed) return;
         listener({
           summary: 'Sincronización en vivo con WorkDesk',
           timestamp: new Date().toISOString(),
         });
-      });
-    }
-    channel.subscribe();
+      }, 250);
+    };
+
+    const connect = async () => {
+      const {
+        data: { session },
+      } = await this.client.auth.getSession();
+      if (disposed || !session?.access_token) return;
+
+      await this.client.realtime.setAuth(session.access_token);
+      if (disposed) return;
+
+      channel = this.client.channel(`workdesk-gastos-realtime-${Date.now()}`);
+      for (const table of tables) {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
+      }
+      channel.subscribe();
+    };
+
+    void connect();
+
+    const {
+      data: { subscription: authSubscription },
+    } = this.client.auth.onAuthStateChange((_event, session) => {
+      if (disposed) return;
+      if (session?.access_token) {
+        void this.client.realtime.setAuth(session.access_token);
+      }
+    });
 
     return () => {
-      void this.client.removeChannel(channel);
+      disposed = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      authSubscription.unsubscribe();
+      if (channel) {
+        void this.client.removeChannel(channel);
+      }
     };
   }
 }
