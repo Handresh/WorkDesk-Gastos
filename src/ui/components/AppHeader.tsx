@@ -49,8 +49,8 @@ export const AppHeader: React.FC = () => {
             onChange={(e) => setActiveProjectId(e.target.value)}
             className="min-w-0 w-full flex-1 truncate rounded-xl border border-transparent bg-black/[0.05] px-3.5 py-2.5 text-sm font-semibold text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
           >
-            <optgroup label="Bodega / Stock">
-              <option value={LOGISTICS_TARGET_ID}>Logística — Compras de Stock</option>
+            <optgroup label="Bodega">
+              <option value={LOGISTICS_TARGET_ID}>Logística - Compras</option>
             </optgroup>
             <optgroup label="Proyectos">
               {snapshot.projects.length === 0 ? (
