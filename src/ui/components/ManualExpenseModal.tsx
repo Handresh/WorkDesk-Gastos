@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { COMMON_UNITS, formatCLP, getTodayISO } from '@/domain/currency';
 import { computeDocumentTotals } from '@/domain/receiptCalculator';
-import type { DocumentType, FieldExpenseCategory } from '@/domain/types';
+import type { DocumentType, FieldExpenseCategory, StockCategory } from '@/domain/types';
 import { useGastos } from '@/state/GastosContext';
 import { Modal } from './Modal';
 
@@ -11,9 +11,12 @@ interface ManualExpenseModalProps {
 }
 
 export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, onClose }) => {
-  const { activeProject, snapshot, addExpenses, notify } = useGastos();
+  const { activeProject, isLogisticsMode, snapshot, addExpenses, addLogisticsPurchases, notify } =
+    useGastos();
 
   const [category, setCategory] = useState<FieldExpenseCategory>('materiales');
+  const [stockCategory, setStockCategory] = useState<StockCategory>('materiales');
+  const [selectedStockItemId, setSelectedStockItemId] = useState<string>('');
   const [docType, setDocType] = useState<DocumentType>('boleta');
   const [description, setDescription] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -24,17 +27,43 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
   const [date, setDate] = useState(() => getTodayISO());
   const [saving, setSaving] = useState(false);
 
+  const selectedStockItem = useMemo(
+    () => (snapshot?.stockItems ?? []).find((s) => s.id === selectedStockItemId) ?? null,
+    [selectedStockItemId, snapshot?.stockItems],
+  );
+
+  const stockSuggestions = useMemo(() => {
+    if (!isLogisticsMode) return [];
+    const items = snapshot?.stockItems ?? [];
+    const q = description.trim().toLowerCase();
+    if (!q) return [];
+    return items
+      .filter((s) => s.category === stockCategory && s.name.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [description, isLogisticsMode, snapshot?.stockItems, stockCategory]);
+
   const catalogSuggestions = useMemo(() => {
     const mats = snapshot?.materials ?? [];
     const q = description.trim().toLowerCase();
-    if (!q || category !== 'materiales') return [];
+    if (!q) return [];
+    if (isLogisticsMode) {
+      if (stockCategory !== 'materiales' || stockSuggestions.length > 0) return [];
+    } else if (category !== 'materiales') {
+      return [];
+    }
     return mats.filter((m) => m.name.toLowerCase().includes(q)).slice(0, 6);
-  }, [category, description, snapshot?.materials]);
+  }, [category, description, isLogisticsMode, snapshot?.materials, stockCategory, stockSuggestions.length]);
+
+  const effectiveCalcCategory: FieldExpenseCategory = isLogisticsMode
+    ? stockCategory === 'herramientas'
+      ? 'maquinarias_herramientas'
+      : 'materiales'
+    : category;
 
   const computed = computeDocumentTotals(
     [
       {
-        categoria: category,
+        categoria: effectiveCalcCategory,
         nombre: description || 'Item',
         cantidad: Number(quantity) || 1,
         unidad: unit,
@@ -47,7 +76,7 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProject) {
+    if (!isLogisticsMode && !activeProject) {
       notify('Selecciona un proyecto primero.', 'error');
       return;
     }
@@ -59,26 +88,49 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
 
     setSaving(true);
     try {
-      await addExpenses([
-        {
-          projectId: activeProject.id,
-          category,
-          description: description.trim(),
-          amount: line.total,
-          date,
-          documentRef: docRef,
-          documentType: docType,
-          vendor,
-          quantity: line.cantidad,
-          unit: line.unidad,
-          unitPrice: line.valorUnitario,
-          discountPercent: 0,
-          netAmount: line.neto,
-          taxAmount: line.iva,
-          receiptPath: '',
-        },
-      ]);
+      if (isLogisticsMode) {
+        await addLogisticsPurchases([
+          {
+            stockItemId: selectedStockItemId || null,
+            category: stockCategory,
+            description: description.trim(),
+            amount: line.total,
+            date,
+            documentRef: docRef,
+            documentType: docType,
+            vendor,
+            quantity: line.cantidad,
+            unit: line.unidad,
+            unitPrice: line.valorUnitario,
+            discountPercent: 0,
+            netAmount: line.neto,
+            taxAmount: line.iva,
+            receiptPath: '',
+          },
+        ]);
+      } else if (activeProject) {
+        await addExpenses([
+          {
+            projectId: activeProject.id,
+            category,
+            description: description.trim(),
+            amount: line.total,
+            date,
+            documentRef: docRef,
+            documentType: docType,
+            vendor,
+            quantity: line.cantidad,
+            unit: line.unidad,
+            unitPrice: line.valorUnitario,
+            discountPercent: 0,
+            netAmount: line.neto,
+            taxAmount: line.iva,
+            receiptPath: '',
+          },
+        ]);
+      }
       setDescription('');
+      setSelectedStockItemId('');
       setUnitPrice('');
       setVendor('');
       setDocRef('');
@@ -92,11 +144,13 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
     <Modal
       open={open}
       onClose={onClose}
-      title="Registrar Gasto Manual"
+      title={isLogisticsMode ? 'Registrar Compra para Logística' : 'Registrar Gasto Manual'}
       subtitle={
-        activeProject
-          ? `Proyecto: ${activeProject.projectNumber} — ${activeProject.title}`
-          : undefined
+        isLogisticsMode
+          ? 'Destino: Logística (Ingreso automático a Stock)'
+          : activeProject
+            ? `Proyecto: ${activeProject.projectNumber} — ${activeProject.title}`
+            : undefined
       }
       maxWidthClass="max-w-lg"
       footer={
@@ -114,7 +168,7 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
               disabled={saving}
               className="mac-btn-primary"
             >
-              {saving ? 'Guardando…' : 'Guardar gasto'}
+              {saving ? 'Guardando…' : isLogisticsMode ? 'Guardar compra' : 'Guardar gasto'}
             </button>
           </div>
         </div>
@@ -124,14 +178,29 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Categoría</label>
-            <select
-              className="mac-input text-xs"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as FieldExpenseCategory)}
-            >
-              <option value="materiales">Materiales</option>
-              <option value="maquinarias_herramientas">Maquinarias y herramientas</option>
-            </select>
+            {isLogisticsMode ? (
+              <select
+                className="mac-input text-xs"
+                value={stockCategory}
+                onChange={(e) => {
+                  setStockCategory(e.target.value as StockCategory);
+                  setSelectedStockItemId('');
+                }}
+              >
+                <option value="materiales">Materiales</option>
+                <option value="epp">EPP</option>
+                <option value="herramientas">Herramientas</option>
+              </select>
+            ) : (
+              <select
+                className="mac-input text-xs"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as FieldExpenseCategory)}
+              >
+                <option value="materiales">Materiales</option>
+                <option value="maquinarias_herramientas">Maquinarias y herramientas</option>
+              </select>
+            )}
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Documento</label>
@@ -154,13 +223,36 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
             required
             className="mac-input text-xs"
             placeholder={
-              category === 'materiales'
-                ? 'Ej: Cable EVA 2.5mm (sugiere del catálogo WorkDesk)'
-                : 'Ej: Arriendo rotomartillo'
+              isLogisticsMode
+                ? 'Ej: Cable EVA 2.5mm, Casco dieléctrico…'
+                : category === 'materiales'
+                  ? 'Ej: Cable EVA 2.5mm (sugiere del catálogo WorkDesk)'
+                  : 'Ej: Arriendo rotomartillo'
             }
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              setSelectedStockItemId('');
+            }}
           />
+          {stockSuggestions.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {stockSuggestions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setDescription(item.name);
+                    setUnit(item.unit);
+                    setSelectedStockItemId(item.id);
+                  }}
+                  className="rounded-lg border border-[#007AFF]/30 bg-[#007AFF]/10 px-2 py-1 text-[11px] font-medium text-[#0066CC]"
+                >
+                  {item.code} — {item.name} (Stock: {item.quantity} {item.unit})
+                </button>
+              ))}
+            </div>
+          )}
           {catalogSuggestions.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {catalogSuggestions.map((mat) => (
@@ -171,6 +263,7 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
                     setDescription(mat.name);
                     setUnit(mat.unit);
                     setUnitPrice(String(mat.unitPrice));
+                    setSelectedStockItemId('');
                   }}
                   className="rounded-lg border border-[#0D9488]/30 bg-[#0D9488]/10 px-2 py-1 text-[11px] font-medium text-[#0F766E]"
                 >
@@ -178,6 +271,13 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
                 </button>
               ))}
             </div>
+          )}
+          {isLogisticsMode && selectedStockItem && (
+            <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-[#34C759]/12 px-2.5 py-1 text-[11px] font-medium text-[#1E7E34]">
+              Stock actual: {selectedStockItem.quantity} →{' '}
+              {Number((selectedStockItem.quantity + (Number(quantity) || 0)).toFixed(3))}{' '}
+              {selectedStockItem.unit}
+            </p>
           )}
         </div>
 

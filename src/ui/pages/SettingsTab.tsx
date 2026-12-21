@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Download, KeyRound, LogOut, RotateCcw, Sparkles } from 'lucide-react';
-import { buildProjectCsv } from '@/domain/csvExporter';
+import { buildLogisticsCsv, buildProjectCsv } from '@/domain/csvExporter';
 import {
   getLocalGeminiApiKey,
   setLocalGeminiApiKey,
@@ -15,6 +15,7 @@ export const SettingsTab: React.FC = () => {
     currentUser,
     snapshot,
     activeProject,
+    isLogisticsMode,
     switchDemoUser,
     resetDemoData,
     signOut,
@@ -53,6 +54,17 @@ export const SettingsTab: React.FC = () => {
   };
 
   const handleExportCsv = () => {
+    if (isLogisticsMode) {
+      const csv = buildLogisticsCsv(snapshot.logisticsPurchases);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Compras-Logistica.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     if (!activeProject) return;
     const projectExpenses = snapshot.expenses.filter((e) => e.projectId === activeProject.id);
     const projectAdvances = snapshot.advances.filter((a) => a.projectId === activeProject.id);
@@ -121,14 +133,18 @@ export const SettingsTab: React.FC = () => {
       </div>
 
       {/* Exportación Excel */}
-      {activeProject && (
+      {(isLogisticsMode || activeProject) && (
         <div className="mac-surface flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <h3 className="text-xs font-semibold text-[#1D1D1F]">
-              Exportar reporte del proyecto
+              {isLogisticsMode
+                ? 'Exportar reporte de Logística'
+                : 'Exportar reporte del proyecto'}
             </h3>
             <p className="text-[11px] text-[#6E6E73]">
-              Descarga {activeProject.projectNumber} en formato CSV compatible con Excel.
+              {isLogisticsMode
+                ? 'Descarga las compras de stock en formato CSV compatible con Excel.'
+                : `Descarga ${activeProject?.projectNumber} en formato CSV compatible con Excel.`}
             </p>
           </div>
           <button type="button" onClick={handleExportCsv} className="mac-btn-secondary text-xs">

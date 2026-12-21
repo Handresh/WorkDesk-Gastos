@@ -9,7 +9,11 @@ import type {
   FieldExpenseInput,
   FieldProject,
   FieldSnapshot,
+  FieldStockItem,
+  LogisticsPurchase,
+  LogisticsPurchaseInput,
   Profile,
+  StockCategory,
 } from '@/domain/types';
 import type { GastosRepository, RealtimeEvent } from '@/infrastructure/GastosRepository';
 import { getSupabaseClient } from './client';
@@ -95,35 +99,53 @@ export class SupabaseGastosRepository implements GastosRepository {
     const user = await this.getCurrentUser();
     const isAdmin = user?.role === 'admin';
 
-    const [profilesRes, projectsRes, materialsRes, expensesRes, advancesRes] =
-      await Promise.all([
-        this.client.from('profiles').select('*').order('full_name'),
-        this.client
-          .from('projects')
-          .select(
-            'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
-          )
-          .order('updated_at', { ascending: false }),
-        this.client
-          .from('materials')
-          .select('id, code, name, unit, unit_price, category')
-          .order('name'),
-        this.client
-          .from('project_expenses')
-          .select('*')
-          .in('category', ['materiales', 'maquinarias_herramientas'])
-          .order('expense_date', { ascending: false }),
-        this.client
-          .from('project_advances')
-          .select('*')
-          .order('advance_date', { ascending: false }),
-      ]);
+    const [
+      profilesRes,
+      projectsRes,
+      materialsRes,
+      expensesRes,
+      advancesRes,
+      stockItemsRes,
+      logisticsPurchasesRes,
+    ] = await Promise.all([
+      this.client.from('profiles').select('*').order('full_name'),
+      this.client
+        .from('projects')
+        .select(
+          'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
+        )
+        .order('updated_at', { ascending: false }),
+      this.client
+        .from('materials')
+        .select('id, code, name, unit, unit_price, category')
+        .order('name'),
+      this.client
+        .from('project_expenses')
+        .select('*')
+        .in('category', ['materiales', 'maquinarias_herramientas'])
+        .order('expense_date', { ascending: false }),
+      this.client
+        .from('project_advances')
+        .select('*')
+        .order('advance_date', { ascending: false }),
+      this.client
+        .from('stock_items')
+        .select('id, code, name, category, unit, quantity, location')
+        .order('name'),
+      this.client
+        .from('logistics_purchases')
+        .select('*')
+        .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+    ]);
 
     if (profilesRes.error) throw new Error(profilesRes.error.message);
     if (projectsRes.error) throw new Error(projectsRes.error.message);
     if (materialsRes.error) throw new Error(materialsRes.error.message);
     if (expensesRes.error) throw new Error(expensesRes.error.message);
     if (advancesRes.error) throw new Error(advancesRes.error.message);
+    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
+    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
 
     const profiles: Profile[] = (profilesRes.data ?? []).map((row) => ({
       id: String(row.id),
@@ -190,7 +212,52 @@ export class SupabaseGastosRepository implements GastosRepository {
       createdAt: String(row.created_at ?? ''),
     }));
 
-    return { profiles, projects, materials, expenses, advances };
+    const stockItems: FieldStockItem[] = (stockItemsRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      code: String(row.code ?? ''),
+      name: String(row.name ?? ''),
+      category: (row.category === 'epp' || row.category === 'herramientas'
+        ? row.category
+        : 'materiales') as StockCategory,
+      unit: String(row.unit ?? 'Unid'),
+      quantity: Number(row.quantity ?? 0),
+      location: String(row.location ?? ''),
+    }));
+
+    const logisticsPurchases: LogisticsPurchase[] = (logisticsPurchasesRes.data ?? []).map((row) => ({
+      id: String(row.id),
+      stockItemId: row.stock_item_id ? String(row.stock_item_id) : null,
+      stockMovementId: row.stock_movement_id ? String(row.stock_movement_id) : null,
+      category: (row.category === 'epp' || row.category === 'herramientas'
+        ? row.category
+        : 'materiales') as StockCategory,
+      description: String(row.description ?? ''),
+      amount: Number(row.amount ?? 0),
+      date: String(row.purchase_date ?? ''),
+      documentRef: String(row.document_ref ?? ''),
+      documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+      vendor: String(row.vendor ?? ''),
+      quantity: Number(row.quantity ?? 1),
+      unit: String(row.unit ?? 'Unid'),
+      unitPrice: Number(row.unit_price ?? 0),
+      discountPercent: Number(row.discount_percent ?? 0),
+      netAmount: Number(row.net_amount ?? 0),
+      taxAmount: Number(row.tax_amount ?? 0),
+      receiptPath: String(row.receipt_path ?? ''),
+      sourceApp: String(row.source_app ?? 'workdesk_gastos'),
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at ?? ''),
+    }));
+
+    return {
+      profiles,
+      projects,
+      materials,
+      expenses,
+      advances,
+      stockItems,
+      logisticsPurchases,
+    };
   }
 
   async addExpenses(inputs: FieldExpenseInput[]): Promise<FieldExpense[]> {
@@ -295,6 +362,65 @@ export class SupabaseGastosRepository implements GastosRepository {
     if (error) throw new Error(error.message);
   }
 
+  async addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]> {
+    const now = new Date().toISOString().slice(0, 10);
+    const payload = inputs.map((inp) => ({
+      stock_item_id: inp.stockItemId ?? null,
+      category: inp.category,
+      description: inp.description.trim(),
+      amount: Math.max(0, Math.round(inp.amount)),
+      purchase_date: inp.date || now,
+      document_ref: inp.documentRef.trim(),
+      document_type: inp.documentType,
+      vendor: inp.vendor.trim(),
+      quantity: inp.quantity > 0 ? inp.quantity : 1,
+      unit: inp.unit.trim() || 'Unid',
+      unit_price: Math.max(0, Math.round(inp.unitPrice)),
+      discount_percent: Math.min(100, Math.max(0, inp.discountPercent)),
+      net_amount: Math.max(0, Math.round(inp.netAmount)),
+      tax_amount: Math.max(0, Math.round(inp.taxAmount)),
+      receipt_path: inp.receiptPath,
+    }));
+
+    const { data, error } = await this.client.rpc('record_logistics_purchases', {
+      p_items: payload,
+    });
+    if (error) throw new Error(error.message);
+
+    const rows = Array.isArray(data) ? data : [];
+    return rows.map((row) => ({
+      id: String(row.id),
+      stockItemId: row.stock_item_id ? String(row.stock_item_id) : null,
+      stockMovementId: row.stock_movement_id ? String(row.stock_movement_id) : null,
+      category: (row.category === 'epp' || row.category === 'herramientas'
+        ? row.category
+        : 'materiales') as StockCategory,
+      description: String(row.description ?? ''),
+      amount: Number(row.amount ?? 0),
+      date: String(row.purchase_date ?? ''),
+      documentRef: String(row.document_ref ?? ''),
+      documentType: row.document_type === 'factura' ? 'factura' : 'boleta',
+      vendor: String(row.vendor ?? ''),
+      quantity: Number(row.quantity ?? 1),
+      unit: String(row.unit ?? 'Unid'),
+      unitPrice: Number(row.unit_price ?? 0),
+      discountPercent: Number(row.discount_percent ?? 0),
+      netAmount: Number(row.net_amount ?? 0),
+      taxAmount: Number(row.tax_amount ?? 0),
+      receiptPath: String(row.receipt_path ?? ''),
+      sourceApp: String(row.source_app ?? 'workdesk_gastos'),
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at ?? ''),
+    }));
+  }
+
+  async deleteLogisticsPurchase(purchaseId: string): Promise<void> {
+    const { error } = await this.client.rpc('delete_logistics_purchase', {
+      p_purchase_id: purchaseId,
+    });
+    if (error) throw new Error(error.message);
+  }
+
   async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
     if (!dataUrl) return '';
     const user = await this.getCurrentUser();
@@ -326,7 +452,14 @@ export class SupabaseGastosRepository implements GastosRepository {
   }
 
   subscribe(listener: (event: RealtimeEvent) => void): () => void {
-    const tables = ['projects', 'project_expenses', 'project_advances', 'materials'];
+    const tables = [
+      'projects',
+      'project_expenses',
+      'project_advances',
+      'materials',
+      'stock_items',
+      'logistics_purchases',
+    ];
     let disposed = false;
     let channel: RealtimeChannel | null = null;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;

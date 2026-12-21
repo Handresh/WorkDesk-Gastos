@@ -8,8 +8,11 @@ import {
   parseLocalizedNumber,
   roundCLP,
 } from '@/domain/currency';
-import { computeDocumentTotals } from '@/domain/receiptCalculator';
-import type { DocumentType, FieldExpenseCategory } from '@/domain/types';
+import {
+  computeDocumentTotals,
+  inferStockCategoryFromScannedItem,
+} from '@/domain/receiptCalculator';
+import type { DocumentType, FieldExpenseCategory, StockCategory } from '@/domain/types';
 import { analyzeReceipt, compressImageToBase64 } from '@/infrastructure/ai/geminiScanner';
 import { useGastos } from '@/state/GastosContext';
 
@@ -20,6 +23,8 @@ interface ReceiptScannerModalProps {
 
 interface DraftLine {
   categoria: FieldExpenseCategory;
+  stockCategoria: StockCategory;
+  stockItemId: string;
   nombre: string;
   cantidad: number;
   unidad: string;
@@ -68,7 +73,15 @@ const ClpNumberInput: React.FC<ClpNumberInputProps> = ({ value, onChangeValue, c
 };
 
 export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, onClose }) => {
-  const { activeProject, addExpenses, uploadReceiptImage, notify } = useGastos();
+  const {
+    activeProject,
+    isLogisticsMode,
+    snapshot,
+    addExpenses,
+    addLogisticsPurchases,
+    uploadReceiptImage,
+    notify,
+  } = useGastos();
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -115,6 +128,8 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
       setLines(
         result.items.map((it) => ({
           categoria: it.categoria,
+          stockCategoria: inferStockCategoryFromScannedItem(it.categoria, it.nombre),
+          stockItemId: '',
           nombre: it.nombre,
           cantidad: it.cantidad,
           unidad: it.unidad,
@@ -158,7 +173,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
   });
 
   const handleSave = async () => {
-    if (!activeProject) {
+    if (!isLogisticsMode && !activeProject) {
       notify('Selecciona un proyecto primero.', 'error');
       return;
     }
@@ -171,25 +186,53 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
     setSaving(true);
     try {
       const receiptPath = previewUrl ? await uploadReceiptImage(previewUrl, 'exp') : '';
-      await addExpenses(
-        validLines.map((it) => ({
-          projectId: activeProject.id,
-          category: it.categoria,
-          description: it.nombre.trim(),
-          amount: it.total,
-          date,
-          documentRef: docRef,
-          documentType: docType,
-          vendor,
-          quantity: it.cantidad,
-          unit: it.unidad,
-          unitPrice: it.valorUnitario,
-          discountPercent: it.descuento,
-          netAmount: it.neto,
-          taxAmount: it.iva,
-          receiptPath,
-        })),
-      );
+      if (isLogisticsMode) {
+        const draftValidLines = lines.filter((l) => l.nombre.trim().length > 0);
+        await addLogisticsPurchases(
+          validLines.map((it, idx) => {
+            const draft = draftValidLines[idx];
+            return {
+              stockItemId: draft?.stockItemId || null,
+              category:
+                draft?.stockCategoria ??
+                inferStockCategoryFromScannedItem(it.categoria, it.nombre),
+              description: it.nombre.trim(),
+              amount: it.total,
+              date,
+              documentRef: docRef,
+              documentType: docType,
+              vendor,
+              quantity: it.cantidad,
+              unit: it.unidad,
+              unitPrice: it.valorUnitario,
+              discountPercent: it.descuento,
+              netAmount: it.neto,
+              taxAmount: it.iva,
+              receiptPath,
+            };
+          }),
+        );
+      } else if (activeProject) {
+        await addExpenses(
+          validLines.map((it) => ({
+            projectId: activeProject.id,
+            category: it.categoria,
+            description: it.nombre.trim(),
+            amount: it.total,
+            date,
+            documentRef: docRef,
+            documentType: docType,
+            vendor,
+            quantity: it.cantidad,
+            unit: it.unidad,
+            unitPrice: it.valorUnitario,
+            discountPercent: it.descuento,
+            netAmount: it.neto,
+            taxAmount: it.iva,
+            receiptPath,
+          })),
+        );
+      }
       resetForm();
       onClose();
     } finally {
@@ -453,6 +496,8 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
                     ...prev,
                     {
                       categoria: 'materiales',
+                      stockCategoria: 'materiales',
+                      stockItemId: '',
                       nombre: '',
                       cantidad: 1,
                       unidad: 'Unid',
@@ -578,20 +623,63 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
                       <label className="mb-1 block text-[11px] font-medium text-[#6E6E73]">
                         Categoría
                       </label>
-                      <select
-                        className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF]"
-                        value={line.categoria}
-                        onChange={(e) =>
-                          updateLine(idx, {
-                            categoria: e.target.value as FieldExpenseCategory,
-                          })
-                        }
-                      >
-                        <option value="materiales">Materiales</option>
-                        <option value="maquinarias_herramientas">Maq. y herram.</option>
-                      </select>
+                      {isLogisticsMode ? (
+                        <select
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF]"
+                          value={line.stockCategoria}
+                          onChange={(e) => {
+                            const nextStockCat = e.target.value as StockCategory;
+                            updateLine(idx, {
+                              stockCategoria: nextStockCat,
+                              categoria:
+                                nextStockCat === 'herramientas'
+                                  ? 'maquinarias_herramientas'
+                                  : 'materiales',
+                              stockItemId: '',
+                            });
+                          }}
+                        >
+                          <option value="materiales">Materiales</option>
+                          <option value="epp">EPP</option>
+                          <option value="herramientas">Herramientas</option>
+                        </select>
+                      ) : (
+                        <select
+                          className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF]"
+                          value={line.categoria}
+                          onChange={(e) =>
+                            updateLine(idx, {
+                              categoria: e.target.value as FieldExpenseCategory,
+                            })
+                          }
+                        >
+                          <option value="materiales">Materiales</option>
+                          <option value="maquinarias_herramientas">Maq. y herram.</option>
+                        </select>
+                      )}
                     </div>
                   </div>
+                  {isLogisticsMode && (
+                    <div className="min-w-0">
+                      <label className="mb-1 block text-[11px] font-medium text-[#6E6E73]">
+                        Ítem en Stock (opcional)
+                      </label>
+                      <select
+                        className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-xs font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF]"
+                        value={line.stockItemId}
+                        onChange={(e) => updateLine(idx, { stockItemId: e.target.value })}
+                      >
+                        <option value="">Automático (sumar si existe o crear)</option>
+                        {(snapshot?.stockItems ?? [])
+                          .filter((s) => s.category === line.stockCategoria)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.code} — {s.name} (Disp: {s.quantity} {s.unit})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -658,7 +746,11 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
             onClick={() => void handleSave()}
             className="w-full rounded-2xl bg-[#007AFF] py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0066D6] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saving ? 'Guardando gastos…' : 'Guardar todos los gastos'}
+            {saving
+              ? 'Guardando…'
+              : isLogisticsMode
+                ? 'Guardar compras en Logística'
+                : 'Guardar todos los gastos'}
           </button>
         </div>
       </div>

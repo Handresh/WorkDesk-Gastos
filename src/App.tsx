@@ -14,7 +14,7 @@ import { SettingsTab } from '@/ui/pages/SettingsTab';
 import { SummaryTab } from '@/ui/pages/SummaryTab';
 
 const GastosShell: React.FC = () => {
-  const { loading, currentUser, activeTab } = useGastos();
+  const { loading, currentUser, activeTab, isLogisticsMode } = useGastos();
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [advanceOpen, setAdvanceOpen] = useState(false);
@@ -56,13 +56,24 @@ const GastosShell: React.FC = () => {
             onOpenManual={() => setManualOpen(true)}
           />
         )}
-        {activeTab === 'advances' && <AdvancesTab onOpenAdvance={() => setAdvanceOpen(true)} />}
+        {activeTab === 'advances' &&
+          (isLogisticsMode ? (
+            <SummaryTab
+              onOpenScanner={() => setScannerOpen(true)}
+              onOpenManual={() => setManualOpen(true)}
+              onOpenAdvance={() => setAdvanceOpen(true)}
+            />
+          ) : (
+            <AdvancesTab onOpenAdvance={() => setAdvanceOpen(true)} />
+          ))}
         {activeTab === 'settings' && <SettingsTab />}
       </main>
       <BottomNav />
       <ReceiptScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
       <ManualExpenseModal open={manualOpen} onClose={() => setManualOpen(false)} />
-      <AdvanceModal open={advanceOpen} onClose={() => setAdvanceOpen(false)} />
+      {!isLogisticsMode && (
+        <AdvanceModal open={advanceOpen} onClose={() => setAdvanceOpen(false)} />
+      )}
       <ToastContainer />
       <UpdateBanner />
     </div>

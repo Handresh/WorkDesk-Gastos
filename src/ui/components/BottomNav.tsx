@@ -10,12 +10,16 @@ const ITEMS: { id: GastosTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const BottomNav: React.FC = () => {
-  const { activeTab, setActiveTab } = useGastos();
+  const { activeTab, setActiveTab, isLogisticsMode } = useGastos();
+  const visibleItems = ITEMS.filter((item) => !(isLogisticsMode && item.id === 'advances')).map(
+    (item) =>
+      isLogisticsMode && item.id === 'expenses' ? { ...item, label: 'Compras' } : item,
+  );
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-black/10 bg-white/90 px-2 py-1.5 backdrop-blur-lg">
       <div className="mx-auto flex max-w-2xl items-center justify-around">
-        {ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const active = activeTab === item.id;
           return (
             <button

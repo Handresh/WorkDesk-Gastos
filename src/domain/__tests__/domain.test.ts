@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
-import { buildProjectCsv } from '../csvExporter';
+import { buildLogisticsCsv, buildProjectCsv } from '../csvExporter';
 import {
+  buildLogisticsRecentMovements,
   buildRecentMovements,
+  calculateLogisticsSummary,
   calculateProjectFieldSummary,
   computeDocumentTotals,
+  inferStockCategoryFromScannedItem,
 } from '../receiptCalculator';
-import type { FieldAdvance, FieldExpense, FieldProject } from '../types';
+import type { FieldAdvance, FieldExpense, FieldProject, LogisticsPurchase } from '../types';
 
 describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
   it('interpreta montos chilenos con punto de miles y coma decimal', () => {
@@ -219,5 +222,106 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     const allMovements = buildRecentMovements(expenses, advances, 10);
     expect(allMovements[2].detailText).toBe('2 saco × $5.500');
     expect(allMovements[2].receiptPath).toBe('p1/foto.jpg');
+  });
+
+  it('clasifica ítems de Logística, calcula resumen, movimientos y CSV sin abonos', () => {
+    expect(inferStockCategoryFromScannedItem('materiales', 'Casco de seguridad dieléctrico')).toBe('epp');
+    expect(inferStockCategoryFromScannedItem('materiales', 'Guantes cabritilla')).toBe('epp');
+    expect(inferStockCategoryFromScannedItem('maquinarias_herramientas', 'Taladro percutor 18V')).toBe('herramientas');
+    expect(inferStockCategoryFromScannedItem('materiales', 'Cable EVA 2.5mm')).toBe('materiales');
+
+    const purchases: LogisticsPurchase[] = [
+      {
+        id: 'lp1',
+        stockItemId: 's1',
+        stockMovementId: 'm1',
+        category: 'materiales',
+        description: 'Cable EVA 2.5mm',
+        amount: 100000,
+        date: '2026-12-20',
+        documentRef: 'FAC-100',
+        documentType: 'factura',
+        vendor: 'Dartel',
+        quantity: 2,
+        unit: 'rollo',
+        unitPrice: 42017,
+        discountPercent: 0,
+        netAmount: 84034,
+        taxAmount: 15966,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-20T10:00:00Z',
+      },
+      {
+        id: 'lp2',
+        stockItemId: 's2',
+        stockMovementId: 'm2',
+        category: 'epp',
+        description: 'Guantes cabritilla',
+        amount: 25000,
+        date: '2026-12-21',
+        documentRef: 'BOL-50',
+        documentType: 'boleta',
+        vendor: 'Sodimac',
+        quantity: 5,
+        unit: 'par',
+        unitPrice: 5000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: 'u1/rec.jpg',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-21T09:00:00Z',
+      },
+      {
+        id: 'lp3',
+        stockItemId: 's3',
+        stockMovementId: 'm3',
+        category: 'herramientas',
+        description: 'Alicate universal',
+        amount: 15000,
+        date: '2026-12-21',
+        documentRef: '',
+        documentType: 'boleta',
+        vendor: 'Ferretería Sur',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 15000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-21T11:00:00Z',
+      },
+    ];
+
+    const summary = calculateLogisticsSummary(purchases);
+    expect(summary).toEqual({
+      totalSpent: 140000,
+      materialsSpent: 100000,
+      eppSpent: 25000,
+      toolsSpent: 15000,
+      purchaseCount: 3,
+      totalUnits: 8,
+    });
+
+    const movs = buildLogisticsRecentMovements(purchases, 3);
+    expect(movs[0]).toMatchObject({ title: 'Alicate universal', badgeLabel: 'Herramientas' });
+    expect(movs[1]).toMatchObject({
+      title: 'Guantes cabritilla',
+      badgeLabel: 'EPP',
+      detailText: '5 par × $5.000',
+      receiptPath: 'u1/rec.jpg',
+    });
+
+    const csv = buildLogisticsCsv(purchases);
+    expect(csv).toContain('Logística (Stock de bodega)');
+    expect(csv).toContain('EPP');
+    expect(csv).toContain('Herramientas');
+    expect(csv).not.toContain('DETALLE DE ABONOS');
   });
 });

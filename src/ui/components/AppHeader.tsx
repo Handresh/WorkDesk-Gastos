@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
+import { LOGISTICS_TARGET_ID } from '@/domain/types';
 import { useGastos } from '@/state/GastosContext';
 
 export const AppHeader: React.FC = () => {
@@ -43,20 +44,27 @@ export const AppHeader: React.FC = () => {
 
         <div className="flex w-full min-w-0 items-center gap-2">
           <select
-            aria-label="Proyecto activo"
+            aria-label="Destino activo"
             value={activeProjectId}
             onChange={(e) => setActiveProjectId(e.target.value)}
             className="min-w-0 w-full flex-1 truncate rounded-xl border border-transparent bg-black/[0.05] px-3.5 py-2.5 text-sm font-semibold text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
           >
-            {snapshot.projects.length === 0 ? (
-              <option value="">Sin proyectos asignados</option>
-            ) : (
-              snapshot.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.projectNumber} — {p.title}
+            <optgroup label="Bodega / Stock">
+              <option value={LOGISTICS_TARGET_ID}>Logística — Compras de Stock</option>
+            </optgroup>
+            <optgroup label="Proyectos">
+              {snapshot.projects.length === 0 ? (
+                <option value="" disabled>
+                  Sin proyectos asignados
                 </option>
-              ))
-            )}
+              ) : (
+                snapshot.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.projectNumber} — {p.title}
+                  </option>
+                ))
+              )}
+            </optgroup>
           </select>
           <button
             type="button"

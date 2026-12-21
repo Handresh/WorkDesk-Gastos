@@ -1,13 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type {
-  AppEnvironment,
-  DataMode,
-  FieldAdvanceInput,
-  FieldExpenseInput,
-  FieldProject,
-  FieldSnapshot,
-  Profile,
-  RealtimeStatus,
+import {
+  LOGISTICS_TARGET_ID,
+  type AppEnvironment,
+  type DataMode,
+  type FieldAdvanceInput,
+  type FieldExpenseInput,
+  type FieldProject,
+  type FieldSnapshot,
+  type LogisticsPurchaseInput,
+  type Profile,
+  type RealtimeStatus,
 } from '@/domain/types';
 import { getGastosRepository } from '@/infrastructure/repositoryFactory';
 
@@ -29,6 +31,7 @@ interface GastosContextValue {
   activeProjectId: string;
   setActiveProjectId: (projectId: string) => void;
   activeProject: FieldProject | null;
+  isLogisticsMode: boolean;
   activeTab: GastosTab;
   setActiveTab: (tab: GastosTab) => void;
   toasts: ToastMessage[];
@@ -43,6 +46,8 @@ interface GastosContextValue {
   deleteExpense: (expenseId: string) => Promise<void>;
   addAdvance: (input: FieldAdvanceInput) => Promise<void>;
   deleteAdvance: (advanceId: string) => Promise<void>;
+  addLogisticsPurchases: (inputs: LogisticsPurchaseInput[]) => Promise<void>;
+  deleteLogisticsPurchase: (purchaseId: string) => Promise<void>;
   uploadReceiptImage: (dataUrl: string, prefix: 'exp' | 'adv') => Promise<string>;
   getReceiptImageUrl: (receiptPath: string) => Promise<string | null>;
 }
@@ -78,6 +83,9 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const setActiveProjectId = useCallback((projectId: string) => {
     setActiveProjectIdState(projectId);
+    if (projectId === LOGISTICS_TARGET_ID) {
+      setActiveTab((prev) => (prev === 'advances' ? 'summary' : prev));
+    }
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(ACTIVE_PROJ_KEY, projectId);
     }
@@ -92,8 +100,9 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next = await repo.getSnapshot();
       setSnapshot(next);
       setActiveProjectIdState((prev) => {
+        if (prev === LOGISTICS_TARGET_ID) return prev;
         if (prev && next.projects.some((p) => p.id === prev)) return prev;
-        const firstId = next.projects[0]?.id ?? '';
+        const firstId = next.projects[0]?.id ?? LOGISTICS_TARGET_ID;
         if (firstId && typeof localStorage !== 'undefined') {
           localStorage.setItem(ACTIVE_PROJ_KEY, firstId);
         }
@@ -190,10 +199,12 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [notify, repo, syncForUser],
   );
 
+  const isLogisticsMode = activeProjectId === LOGISTICS_TARGET_ID;
+
   const activeProject = useMemo(() => {
-    if (!snapshot) return null;
+    if (!snapshot || isLogisticsMode) return null;
     return snapshot.projects.find((p) => p.id === activeProjectId) ?? snapshot.projects[0] ?? null;
-  }, [activeProjectId, snapshot]);
+  }, [activeProjectId, isLogisticsMode, snapshot]);
 
   const value: GastosContextValue = {
     environment: repo.environment,
@@ -202,9 +213,10 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     realtimeStatus,
     currentUser,
     snapshot,
-    activeProjectId: activeProject?.id ?? '',
+    activeProjectId: isLogisticsMode ? LOGISTICS_TARGET_ID : activeProject?.id ?? LOGISTICS_TARGET_ID,
     setActiveProjectId,
     activeProject,
+    isLogisticsMode,
     activeTab,
     setActiveTab,
     toasts,
@@ -251,6 +263,14 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       runAction(async () => {
         await repo.deleteAdvance(advanceId);
       }, 'Abono eliminado'),
+    addLogisticsPurchases: (inputs) =>
+      runAction(async () => {
+        await repo.addLogisticsPurchases(inputs);
+      }, `${inputs.length} compra(s) ingresada(s) a Logística`),
+    deleteLogisticsPurchase: (purchaseId) =>
+      runAction(async () => {
+        await repo.deleteLogisticsPurchase(purchaseId);
+      }, 'Compra eliminada y descontada del stock'),
     uploadReceiptImage: (dataUrl, prefix) => repo.uploadReceiptImage(dataUrl, prefix),
     getReceiptImageUrl: (receiptPath) => repo.getReceiptImageUrl(receiptPath),
   };

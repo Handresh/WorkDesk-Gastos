@@ -4,7 +4,11 @@ import type {
   FieldExpense,
   FieldExpenseInput,
   FieldSnapshot,
+  FieldStockItem,
+  LogisticsPurchase,
+  LogisticsPurchaseInput,
   Profile,
+  StockCategory,
 } from '@/domain/types';
 import type { GastosRepository, RealtimeEvent } from '@/infrastructure/GastosRepository';
 import { getLocalReceiptImage, saveLocalReceiptImage } from './receiptStore';
@@ -47,7 +51,14 @@ export class LocalGastosRepository implements GastosRepository {
       return seed;
     }
     try {
-      return JSON.parse(raw) as FieldSnapshot;
+      const parsed = JSON.parse(raw) as FieldSnapshot;
+      return {
+        ...parsed,
+        stockItems: Array.isArray(parsed.stockItems) ? parsed.stockItems : [],
+        logisticsPurchases: Array.isArray(parsed.logisticsPurchases)
+          ? parsed.logisticsPurchases
+          : [],
+      };
     } catch {
       const seed = createDemoSnapshot();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
@@ -175,6 +186,112 @@ export class LocalGastosRepository implements GastosRepository {
     this.writeState(
       { ...snap, advances: snap.advances.filter((a) => a.id !== advanceId) },
       'Abono eliminado',
+    );
+  }
+
+  async addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]> {
+    const snap = this.readState();
+    const user = await this.getCurrentUser();
+    const now = new Date().toISOString();
+    const nextStockItems: FieldStockItem[] = [...(snap.stockItems ?? [])];
+    const created: LogisticsPurchase[] = [];
+
+    const prefixFor = (cat: StockCategory) =>
+      cat === 'epp' ? 'STK-EPP' : cat === 'herramientas' ? 'STK-HER' : 'STK-MAT';
+
+    for (const inp of inputs) {
+      const desc = inp.description.trim();
+      const qty = Math.max(0.001, Number(inp.quantity.toFixed(3)));
+      let idx = inp.stockItemId
+        ? nextStockItems.findIndex((s) => s.id === inp.stockItemId)
+        : -1;
+      if (idx < 0) {
+        idx = nextStockItems.findIndex(
+          (s) => s.category === inp.category && s.name.trim().toLowerCase() === desc.toLowerCase(),
+        );
+      }
+
+      let stockItemId: string;
+      if (idx >= 0) {
+        const current = nextStockItems[idx];
+        stockItemId = current.id;
+        nextStockItems[idx] = {
+          ...current,
+          quantity: Number((current.quantity + qty).toFixed(3)),
+        };
+      } else {
+        const prefix = prefixFor(inp.category);
+        const maxSeq = nextStockItems.reduce((acc, s) => {
+          const match = new RegExp(`^${prefix}-(\\d+)$`, 'i').exec(s.code);
+          const seq = match ? Number.parseInt(match[1], 10) : 0;
+          return Number.isFinite(seq) && seq > acc ? seq : acc;
+        }, 0);
+        stockItemId = `stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        nextStockItems.push({
+          id: stockItemId,
+          code: `${prefix}-${String(maxSeq + 1).padStart(3, '0')}`,
+          name: desc,
+          category: inp.category,
+          unit: inp.unit.trim() || 'Unid',
+          quantity: qty,
+          location: 'Bodega',
+        });
+      }
+
+      created.push({
+        id: `lp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        stockItemId,
+        stockMovementId: null,
+        category: inp.category,
+        description: desc,
+        amount: Math.max(0, Math.round(inp.amount)),
+        date: inp.date || now.slice(0, 10),
+        documentRef: inp.documentRef.trim(),
+        documentType: inp.documentType,
+        vendor: inp.vendor.trim(),
+        quantity: qty,
+        unit: inp.unit.trim() || 'Unid',
+        unitPrice: Math.max(0, Math.round(inp.unitPrice)),
+        discountPercent: Math.min(100, Math.max(0, inp.discountPercent)),
+        netAmount: Math.max(0, Math.round(inp.netAmount)),
+        taxAmount: Math.max(0, Math.round(inp.taxAmount)),
+        receiptPath: inp.receiptPath,
+        sourceApp: 'workdesk_gastos',
+        createdBy: user?.id ?? 'demo-admin',
+        createdAt: now,
+      });
+    }
+
+    this.writeState(
+      {
+        ...snap,
+        stockItems: nextStockItems,
+        logisticsPurchases: [...created, ...(snap.logisticsPurchases ?? [])],
+      },
+      `${created.length} compra(s) ingresada(s) a Logística`,
+    );
+    return created;
+  }
+
+  async deleteLogisticsPurchase(purchaseId: string): Promise<void> {
+    const snap = this.readState();
+    const target = (snap.logisticsPurchases ?? []).find((p) => p.id === purchaseId);
+    const nextStockItems =
+      target && target.stockItemId
+        ? (snap.stockItems ?? []).map((s) =>
+            s.id === target.stockItemId
+              ? { ...s, quantity: Math.max(0, Number((s.quantity - target.quantity).toFixed(3))) }
+              : s,
+          )
+        : snap.stockItems ?? [];
+
+    this.writeState(
+      {
+        ...snap,
+        stockItems: nextStockItems,
+        logisticsPurchases: (snap.logisticsPurchases ?? []).filter((p) => p.id !== purchaseId),
+      },
+      'Compra de Logística eliminada',
     );
   }
 

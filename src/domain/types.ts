@@ -8,6 +8,10 @@ export type RealtimeStatus = 'live' | 'syncing' | 'offline';
 
 export type FieldExpenseCategory = 'materiales' | 'maquinarias_herramientas';
 
+export const LOGISTICS_TARGET_ID = '__logistics__' as const;
+
+export type StockCategory = 'materiales' | 'epp' | 'herramientas';
+
 export type DocumentType = 'boleta' | 'factura';
 
 export type AdvanceMethod = 'efectivo' | 'transferencia';
@@ -38,6 +42,57 @@ export interface CatalogMaterial {
   unit: string;
   unitPrice: number;
   category: string;
+}
+
+export interface FieldStockItem {
+  id: string;
+  code: string;
+  name: string;
+  category: StockCategory;
+  unit: string;
+  quantity: number;
+  location: string;
+}
+
+export interface LogisticsPurchase {
+  id: string;
+  stockItemId: string | null;
+  stockMovementId: string | null;
+  category: StockCategory;
+  description: string;
+  amount: number;
+  date: string;
+  documentRef: string;
+  documentType: DocumentType;
+  vendor: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  discountPercent: number;
+  netAmount: number;
+  taxAmount: number;
+  receiptPath: string;
+  sourceApp: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface LogisticsPurchaseInput {
+  stockItemId?: string | null;
+  category: StockCategory;
+  description: string;
+  amount: number;
+  date: string;
+  documentRef: string;
+  documentType: DocumentType;
+  vendor: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  discountPercent: number;
+  netAmount: number;
+  taxAmount: number;
+  receiptPath: string;
 }
 
 export interface FieldExpense {
@@ -140,4 +195,6 @@ export interface FieldSnapshot {
   materials: CatalogMaterial[];
   expenses: FieldExpense[];
   advances: FieldAdvance[];
+  stockItems: FieldStockItem[];
+  logisticsPurchases: LogisticsPurchase[];
 }

@@ -5,7 +5,102 @@ import type {
   FieldExpense,
   FieldExpenseCategory,
   FieldProject,
+  LogisticsPurchase,
+  StockCategory,
 } from './types';
+
+export const STOCK_CATEGORY_LABELS: Record<StockCategory, string> = {
+  materiales: 'Materiales',
+  epp: 'EPP',
+  herramientas: 'Herramientas',
+};
+
+const EPP_NAME_PATTERN =
+  /casco|guante|lente|antiparra|zapato|bot[ií]n|arn[eé]s|chaleco|protector|mascarilla|respirador|orejera|tap[oó]n|\bepp\b/i;
+
+export function inferStockCategoryFromScannedItem(
+  categoria: FieldExpenseCategory,
+  nombre: string,
+): StockCategory {
+  if (EPP_NAME_PATTERN.test(nombre)) {
+    return 'epp';
+  }
+  if (categoria === 'maquinarias_herramientas') {
+    return 'herramientas';
+  }
+  return 'materiales';
+}
+
+export interface LogisticsSummary {
+  totalSpent: number;
+  materialsSpent: number;
+  eppSpent: number;
+  toolsSpent: number;
+  purchaseCount: number;
+  totalUnits: number;
+}
+
+export function calculateLogisticsSummary(purchases: LogisticsPurchase[]): LogisticsSummary {
+  let materialsSpent = 0;
+  let eppSpent = 0;
+  let toolsSpent = 0;
+  let totalUnits = 0;
+
+  for (const purchase of purchases) {
+    const amt = roundCLP(Math.max(0, purchase.amount));
+    const qty = Number.isFinite(purchase.quantity) ? Math.max(0, purchase.quantity) : 0;
+    totalUnits += qty;
+
+    if (purchase.category === 'epp') {
+      eppSpent += amt;
+    } else if (purchase.category === 'herramientas') {
+      toolsSpent += amt;
+    } else {
+      materialsSpent += amt;
+    }
+  }
+
+  return {
+    totalSpent: materialsSpent + eppSpent + toolsSpent,
+    materialsSpent,
+    eppSpent,
+    toolsSpent,
+    purchaseCount: purchases.length,
+    totalUnits: Number(totalUnits.toFixed(3)),
+  };
+}
+
+export function buildLogisticsRecentMovements(
+  purchases: LogisticsPurchase[],
+  limit = 10,
+): RecentMovement[] {
+  return purchases
+    .map((p) => {
+      const hasDetailedQty = p.quantity > 0 && p.unitPrice > 0 && (p.quantity !== 1 || p.unit !== 'Unid');
+      const detailText = hasDetailedQty
+        ? `${formatNumberEsCL(p.quantity)} ${p.unit} × ${formatCLP(p.unitPrice)}`
+        : p.vendor ||
+          (p.documentRef ? `${p.documentType === 'factura' ? 'Fact.' : 'Bol.'} ${p.documentRef}` : '');
+
+      return {
+        id: `log-${p.id}`,
+        kind: 'expense' as const,
+        title: p.description || 'Compra para stock',
+        amount: Math.abs(roundCLP(p.amount)),
+        date: p.date || '',
+        createdAt: p.createdAt || '',
+        badgeLabel: STOCK_CATEGORY_LABELS[p.category],
+        detailText,
+        receiptPath: p.receiptPath || '',
+      };
+    })
+    .sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return b.createdAt.localeCompare(a.createdAt);
+    })
+    .slice(0, Math.max(0, limit));
+}
 
 export interface DocumentLineInput {
   categoria: FieldExpenseCategory;
