@@ -3,7 +3,6 @@ import type {
   AppEnvironment,
   CatalogMaterial,
   FieldAdvance,
-  FieldAdvanceInput,
   FieldExpense,
   FieldExpenseCategory,
   FieldExpenseInput,
@@ -105,6 +104,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       materialsRes,
       expensesRes,
       advancesRes,
+      financeAdvancesRes,
       stockItemsRes,
       logisticsPurchasesRes,
     ] = await Promise.all([
@@ -129,6 +129,16 @@ export class SupabaseGastosRepository implements GastosRepository {
         .select('*')
         .order('advance_date', { ascending: false }),
       this.client
+        .from('finance_transactions')
+        .select(
+          'id, project_id, amount, tx_date, description, payment_method, counterparty, document_ref, category, created_by, created_at',
+        )
+        .eq('tx_type', 'ingreso')
+        .not('project_id', 'is', null)
+        .neq('category', 'aporte_capital')
+        .order('tx_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      this.client
         .from('stock_items')
         .select('id, code, name, category, unit, quantity, location')
         .order('name'),
@@ -144,6 +154,7 @@ export class SupabaseGastosRepository implements GastosRepository {
     if (materialsRes.error) throw new Error(materialsRes.error.message);
     if (expensesRes.error) throw new Error(expensesRes.error.message);
     if (advancesRes.error) throw new Error(advancesRes.error.message);
+    if (financeAdvancesRes.error) throw new Error(financeAdvancesRes.error.message);
     if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
     if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
 
@@ -197,7 +208,28 @@ export class SupabaseGastosRepository implements GastosRepository {
       createdAt: String(row.created_at ?? ''),
     }));
 
-    const advances: FieldAdvance[] = (advancesRes.data ?? []).map((row) => ({
+    const financeAdvances: FieldAdvance[] = (financeAdvancesRes.data ?? []).map((row) => ({
+      id: `fin-${String(row.id)}`,
+      projectId: String(row.project_id),
+      amount: Number(row.amount ?? 0),
+      date: String(row.tx_date ?? ''),
+      description: String(row.description ?? 'Abono desde Finanzas'),
+      method:
+        row.payment_method === 'efectivo'
+          ? 'efectivo'
+          : row.payment_method === 'tarjeta'
+            ? 'tarjeta'
+            : 'transferencia',
+      bank: '',
+      senderName: String(row.counterparty ?? ''),
+      operationNumber: String(row.document_ref ?? ''),
+      receiptPath: '',
+      source: 'finanzas',
+      createdBy: String(row.created_by),
+      createdAt: String(row.created_at ?? ''),
+    }));
+
+    const legacyAdvances: FieldAdvance[] = (advancesRes.data ?? []).map((row) => ({
       id: String(row.id),
       projectId: String(row.project_id),
       amount: Number(row.amount ?? 0),
@@ -208,9 +240,16 @@ export class SupabaseGastosRepository implements GastosRepository {
       senderName: String(row.sender_name ?? ''),
       operationNumber: String(row.operation_number ?? ''),
       receiptPath: String(row.receipt_path ?? ''),
+      source: 'legacy',
       createdBy: String(row.created_by),
       createdAt: String(row.created_at ?? ''),
     }));
+
+    const advances: FieldAdvance[] = [...financeAdvances, ...legacyAdvances].sort((a, b) => {
+      const dateCmp = b.date.localeCompare(a.date);
+      if (dateCmp !== 0) return dateCmp;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
 
     const stockItems: FieldStockItem[] = (stockItemsRes.data ?? []).map((row) => ({
       id: String(row.id),
@@ -318,50 +357,6 @@ export class SupabaseGastosRepository implements GastosRepository {
     if (error) throw new Error(error.message);
   }
 
-  async addAdvance(input: FieldAdvanceInput): Promise<FieldAdvance> {
-    const user = await this.getCurrentUser();
-    if (!user) throw new Error('Debes iniciar sesión.');
-
-    const now = new Date().toISOString();
-    const row = {
-      id: createId(),
-      project_id: input.projectId,
-      amount: Math.max(0, Math.round(input.amount)),
-      advance_date: input.date || now.slice(0, 10),
-      description: input.description.trim() || 'Abono',
-      method: input.method,
-      bank: input.bank.trim(),
-      sender_name: input.senderName.trim(),
-      operation_number: input.operationNumber.trim(),
-      receipt_path: input.receiptPath,
-      created_by: user.id,
-      created_at: now,
-    };
-
-    const { error } = await this.client.from('project_advances').insert(row);
-    if (error) throw new Error(error.message);
-
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      amount: row.amount,
-      date: row.advance_date,
-      description: row.description,
-      method: row.method,
-      bank: row.bank,
-      senderName: row.sender_name,
-      operationNumber: row.operation_number,
-      receiptPath: row.receipt_path,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-    };
-  }
-
-  async deleteAdvance(advanceId: string): Promise<void> {
-    const { error } = await this.client.from('project_advances').delete().eq('id', advanceId);
-    if (error) throw new Error(error.message);
-  }
-
   async addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]> {
     const now = new Date().toISOString().slice(0, 10);
     const payload = inputs.map((inp) => ({
@@ -456,6 +451,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       'projects',
       'project_expenses',
       'project_advances',
+      'finance_transactions',
       'materials',
       'stock_items',
       'logistics_purchases',

@@ -14,7 +14,7 @@ export type StockCategory = 'materiales' | 'epp' | 'herramientas';
 
 export type DocumentType = 'boleta' | 'factura';
 
-export type AdvanceMethod = 'efectivo' | 'transferencia';
+export type AdvanceMethod = 'efectivo' | 'transferencia' | 'tarjeta';
 
 export interface Profile {
   id: string;
@@ -146,20 +146,9 @@ export interface FieldAdvance {
   senderName: string;
   operationNumber: string;
   receiptPath: string;
+  source?: 'finanzas' | 'legacy';
   createdBy: string;
   createdAt: string;
-}
-
-export interface FieldAdvanceInput {
-  projectId: string;
-  amount: number;
-  date: string;
-  description: string;
-  method: AdvanceMethod;
-  bank: string;
-  senderName: string;
-  operationNumber: string;
-  receiptPath: string;
 }
 
 export interface ScannedReceiptItem {

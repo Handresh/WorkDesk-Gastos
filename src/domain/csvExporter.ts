@@ -1,4 +1,9 @@
-import { calculateLogisticsSummary, calculateProjectFieldSummary, STOCK_CATEGORY_LABELS } from './receiptCalculator';
+import {
+  calculateLogisticsSummary,
+  calculateProjectFieldSummary,
+  formatAdvanceMethod,
+  STOCK_CATEGORY_LABELS,
+} from './receiptCalculator';
 import type { FieldAdvance, FieldExpense, FieldProject, LogisticsPurchase } from './types';
 
 function escapeCsvCell(val: unknown): string {
@@ -72,7 +77,7 @@ export function buildProjectCsv(
     rows.push([
       a.date,
       a.description,
-      a.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
+      formatAdvanceMethod(a.method),
       a.bank || '',
       a.operationNumber || '',
       a.amount,

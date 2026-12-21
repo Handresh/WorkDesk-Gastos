@@ -362,24 +362,31 @@ export interface RecentMovement {
   receiptPath: string;
 }
 
+export function formatAdvanceMethod(method: FieldAdvance['method']): string {
+  if (method === 'transferencia') return 'Transferencia';
+  if (method === 'tarjeta') return 'Tarjeta';
+  return 'Efectivo';
+}
+
 export function buildRecentMovements(
   expenses: FieldExpense[],
   advances: FieldAdvance[],
   limit = 10,
 ): RecentMovement[] {
-  const advanceItems: RecentMovement[] = advances.map((adv) => ({
-    id: `adv-${adv.id}`,
-    kind: 'advance',
-    title:
-      adv.description?.trim() ||
-      (adv.method === 'transferencia' ? 'Transferencia' : 'Abono en efectivo'),
-    amount: Math.abs(roundCLP(adv.amount)),
-    date: adv.date || '',
-    createdAt: adv.createdAt || '',
-    badgeLabel: adv.method === 'transferencia' ? 'Transferencia' : 'Efectivo',
-    detailText: [adv.bank, adv.senderName].filter(Boolean).join(' · '),
-    receiptPath: adv.receiptPath || '',
-  }));
+  const advanceItems: RecentMovement[] = advances.map((adv) => {
+    const methodLabel = formatAdvanceMethod(adv.method);
+    return {
+      id: `adv-${adv.id}`,
+      kind: 'advance',
+      title: adv.description?.trim() || (adv.method === 'transferencia' ? 'Transferencia' : 'Abono'),
+      amount: Math.abs(roundCLP(adv.amount)),
+      date: adv.date || '',
+      createdAt: adv.createdAt || '',
+      badgeLabel: adv.source === 'finanzas' ? `Finanzas · ${methodLabel}` : methodLabel,
+      detailText: [adv.bank, adv.senderName, adv.operationNumber].filter(Boolean).join(' · '),
+      receiptPath: adv.receiptPath || '',
+    };
+  });
 
   const expenseItems: RecentMovement[] = expenses.map((exp) => {
     const hasDetailedQty =

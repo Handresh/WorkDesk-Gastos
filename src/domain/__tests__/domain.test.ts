@@ -324,4 +324,76 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(csv).toContain('Herramientas');
     expect(csv).not.toContain('DETALLE DE ABONOS');
   });
+
+  it('muestra abonos desde Finanzas con método Tarjeta y calcula saldo restante', () => {
+    const project: FieldProject = {
+      id: 'p-fin',
+      projectNumber: 'PROY-2026-010',
+      title: 'Ampliación eléctrica',
+      address: 'Santiago',
+      status: 'en_curso',
+      estMateriales: 400000,
+      estMaquinarias: 100000,
+    };
+
+    const advances: FieldAdvance[] = [
+      {
+        id: 'fin-1',
+        projectId: 'p-fin',
+        amount: 200000,
+        date: '2026-12-20',
+        description: 'Abono inicial',
+        method: 'tarjeta',
+        bank: '',
+        senderName: 'Cliente SpA',
+        operationNumber: 'OP-45',
+        receiptPath: '',
+        source: 'finanzas',
+        createdBy: 'u-admin',
+        createdAt: '2026-12-20T10:00:00Z',
+      },
+    ];
+
+    const expenses: FieldExpense[] = [
+      {
+        id: 'exp-1',
+        projectId: 'p-fin',
+        category: 'materiales',
+        description: 'Tablero y térmicos',
+        amount: 250000,
+        date: '2026-12-21',
+        documentRef: 'FAC-10',
+        documentType: 'factura',
+        vendor: 'Dartel',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 210084,
+        discountPercent: 0,
+        netAmount: 210084,
+        taxAmount: 39916,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u-emp',
+        createdAt: '2026-12-21T10:00:00Z',
+      },
+    ];
+
+    const negativeSummary = calculateProjectFieldSummary(project, expenses, advances);
+    expect(negativeSummary.totalAdvances).toBe(200000);
+    expect(negativeSummary.totalSpent).toBe(250000);
+    expect(negativeSummary.balance).toBe(-50000);
+
+    const positiveSummary = calculateProjectFieldSummary(project, [], advances);
+    expect(positiveSummary.balance).toBe(200000);
+
+    const movements = buildRecentMovements(expenses, advances, 5);
+    expect(movements[1]).toMatchObject({
+      kind: 'advance',
+      badgeLabel: 'Finanzas · Tarjeta',
+      detailText: 'Cliente SpA · OP-45',
+    });
+
+    const csv = buildProjectCsv(project, expenses, advances);
+    expect(csv).toContain(';Tarjeta;');
+  });
 });

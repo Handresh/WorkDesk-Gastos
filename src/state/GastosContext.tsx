@@ -3,7 +3,6 @@ import {
   LOGISTICS_TARGET_ID,
   type AppEnvironment,
   type DataMode,
-  type FieldAdvanceInput,
   type FieldExpenseInput,
   type FieldProject,
   type FieldSnapshot,
@@ -44,8 +43,6 @@ interface GastosContextValue {
   resetDemoData: () => Promise<void>;
   addExpenses: (inputs: FieldExpenseInput[]) => Promise<void>;
   deleteExpense: (expenseId: string) => Promise<void>;
-  addAdvance: (input: FieldAdvanceInput) => Promise<void>;
-  deleteAdvance: (advanceId: string) => Promise<void>;
   addLogisticsPurchases: (inputs: LogisticsPurchaseInput[]) => Promise<void>;
   deleteLogisticsPurchase: (purchaseId: string) => Promise<void>;
   uploadReceiptImage: (dataUrl: string, prefix: 'exp' | 'adv') => Promise<string>;
@@ -255,14 +252,6 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       runAction(async () => {
         await repo.deleteExpense(expenseId);
       }, 'Gasto eliminado'),
-    addAdvance: (input) =>
-      runAction(async () => {
-        await repo.addAdvance(input);
-      }, 'Abono registrado'),
-    deleteAdvance: (advanceId) =>
-      runAction(async () => {
-        await repo.deleteAdvance(advanceId);
-      }, 'Abono eliminado'),
     addLogisticsPurchases: (inputs) =>
       runAction(async () => {
         await repo.addLogisticsPurchases(inputs);

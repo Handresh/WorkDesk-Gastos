@@ -1,8 +1,6 @@
 import type {
   AppEnvironment,
   DataMode,
-  FieldAdvance,
-  FieldAdvanceInput,
   FieldExpense,
   FieldExpenseInput,
   FieldSnapshot,
@@ -28,8 +26,6 @@ export interface GastosRepository {
   getSnapshot(): Promise<FieldSnapshot>;
   addExpenses(inputs: FieldExpenseInput[]): Promise<FieldExpense[]>;
   deleteExpense(expenseId: string): Promise<void>;
-  addAdvance(input: FieldAdvanceInput): Promise<FieldAdvance>;
-  deleteAdvance(advanceId: string): Promise<void>;
   addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]>;
   deleteLogisticsPurchase(purchaseId: string): Promise<void>;
 

@@ -1,6 +1,4 @@
 import type {
-  FieldAdvance,
-  FieldAdvanceInput,
   FieldExpense,
   FieldExpenseInput,
   FieldSnapshot,
@@ -158,34 +156,6 @@ export class LocalGastosRepository implements GastosRepository {
     this.writeState(
       { ...snap, expenses: snap.expenses.filter((e) => e.id !== expenseId) },
       'Gasto eliminado',
-    );
-  }
-
-  async addAdvance(input: FieldAdvanceInput): Promise<FieldAdvance> {
-    const snap = this.readState();
-    const user = await this.getCurrentUser();
-    const now = new Date().toISOString();
-
-    const created: FieldAdvance = {
-      id: `adv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      ...input,
-      amount: Math.max(0, Math.round(input.amount)),
-      createdBy: user?.id ?? 'demo-admin',
-      createdAt: now,
-    };
-
-    this.writeState(
-      { ...snap, advances: [created, ...snap.advances] },
-      `Abono registrado: ${created.description}`,
-    );
-    return created;
-  }
-
-  async deleteAdvance(advanceId: string): Promise<void> {
-    const snap = this.readState();
-    this.writeState(
-      { ...snap, advances: snap.advances.filter((a) => a.id !== advanceId) },
-      'Abono eliminado',
     );
   }
 

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ArrowDownCircle,
   Calendar,
   Hammer,
   Image,
@@ -22,13 +21,11 @@ import { ReceiptViewerModal } from '@/ui/components/ReceiptViewerModal';
 interface SummaryTabProps {
   onOpenScanner: () => void;
   onOpenManual: () => void;
-  onOpenAdvance: () => void;
 }
 
 export const SummaryTab: React.FC<SummaryTabProps> = ({
   onOpenScanner,
   onOpenManual,
-  onOpenAdvance,
 }) => {
   const { currentUser, snapshot, activeProject, isLogisticsMode } = useGastos();
   const [viewerMovement, setViewerMovement] = useState<RecentMovement | null>(null);
@@ -212,7 +209,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
 
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div className="min-w-0 rounded-2xl border border-white/[0.08] bg-white/[0.06] px-3.5 py-3">
-            <p className="text-[11px] font-medium text-[#A1A1A6]">Total Abonos</p>
+            <p className="text-[11px] font-medium text-[#A1A1A6]">Abonos (Finanzas)</p>
             <p className="mt-1 truncate text-base font-bold tracking-tight text-white tabular-nums sm:text-lg">
               {formatCLP(summary.totalAdvances)}
             </p>
@@ -242,18 +239,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
       </section>
 
       {/* Acciones rápidas */}
-      <section className="grid grid-cols-3 gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={onOpenAdvance}
-          className="flex min-w-0 flex-col items-center justify-center gap-2.5 rounded-2xl border border-black/[0.06] bg-white px-2 py-4 text-center shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition hover:bg-black/[0.02] active:scale-[0.98]"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/[0.05] text-[#1D1D1F]">
-            <ArrowDownCircle className="h-5 w-5" />
-          </span>
-          <span className="text-xs font-semibold leading-tight text-[#1D1D1F]">Abono</span>
-        </button>
-
+      <section className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={onOpenManual}

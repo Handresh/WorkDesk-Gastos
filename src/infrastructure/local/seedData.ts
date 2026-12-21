@@ -125,6 +125,7 @@ export function createDemoSnapshot(): FieldSnapshot {
         senderName: 'Camila Rojas',
         operationNumber: 'OP-88210',
         receiptPath: '',
+        source: 'finanzas',
         createdBy: 'demo-admin',
         createdAt: now,
       },
