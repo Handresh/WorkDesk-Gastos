@@ -7,6 +7,7 @@ const CORS_HEADERS = {
 };
 
 const MODELS = [
+  "gemini-helium",
   "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
   "gemini-2.5-flash-lite",
@@ -38,7 +39,7 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
         const methods = m.supportedGenerationMethods ?? [];
         return (
           name.includes("gemini") &&
-          name.includes("flash") &&
+          (name.includes("helium") || name.includes("flash")) &&
           !/tts|image|audio|embedding|live/i.test(name) &&
           methods.includes("generateContent")
         );
@@ -46,6 +47,7 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
       .map((m) => String(m.name).replace(/^models\//, ""));
 
     const scoreModel = (id: string) => {
+      if (id.includes("helium")) return 100;
       const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
       const ver = verMatch ? parseFloat(verMatch[1]) : 0;
       const liteBonus = id.includes("flash-lite") ? 0.05 : 0;

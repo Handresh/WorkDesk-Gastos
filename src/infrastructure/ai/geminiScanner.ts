@@ -4,7 +4,9 @@ import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from '@/infrastructure/supabase/client';
 
 const LOCAL_KEY_STORAGE = 'workdesk_gastos_gemini_key_v1';
-const DIRECT_MODELS = [
+export const DEFAULT_AI_MODEL = 'gemini-helium';
+export const DIRECT_MODELS = [
+  DEFAULT_AI_MODEL,
   'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
   'gemini-2.5-flash-lite',
@@ -36,7 +38,7 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
         const methods = m.supportedGenerationMethods ?? [];
         return (
           name.includes('gemini') &&
-          name.includes('flash') &&
+          (name.includes('helium') || name.includes('flash')) &&
           !/tts|image|audio|embedding|live/i.test(name) &&
           methods.includes('generateContent')
         );
@@ -44,6 +46,7 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
       .map((m) => String(m.name).replace(/^models\//, ''));
 
     const scoreModel = (id: string) => {
+      if (id.includes('helium')) return 100;
       const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
       const ver = verMatch ? parseFloat(verMatch[1]) : 0;
       const liteBonus = id.includes('flash-lite') ? 0.05 : 0;

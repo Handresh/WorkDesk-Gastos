@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_AI_MODEL, DIRECT_MODELS } from '../../infrastructure/ai/geminiScanner';
 import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
 import {
   formatActiveSessionConflictMessage,
@@ -422,5 +423,11 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(isSessionConflictMessage(withDevice)).toBe(true);
     expect(isSessionConflictMessage(SESSION_REVOKED_MESSAGE)).toBe(true);
     expect(isSessionConflictMessage('Invalid login credentials')).toBe(false);
+  });
+
+  it('usa gemini-helium como modelo de IA por defecto con respaldo automático', () => {
+    expect(DEFAULT_AI_MODEL).toBe('gemini-helium');
+    expect(DIRECT_MODELS[0]).toBe('gemini-helium');
+    expect(DIRECT_MODELS.length).toBeGreaterThan(1);
   });
 });
