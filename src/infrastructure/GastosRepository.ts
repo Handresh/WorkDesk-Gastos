@@ -20,6 +20,7 @@ export interface GastosRepository {
   getCurrentUser(): Promise<Profile | null>;
   signIn(email: string, password: string): Promise<Profile>;
   signOut(): Promise<void>;
+  consumeAuthNotice?(): string | null;
   switchDemoUser?(userId: string): Promise<Profile>;
   resetDemoData?(): Promise<FieldSnapshot>;
 

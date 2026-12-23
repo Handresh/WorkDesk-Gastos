@@ -39,6 +39,8 @@ interface GastosContextValue {
   refreshData: (silent?: boolean) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
   switchDemoUser: (userId: string) => Promise<void>;
   resetDemoData: () => Promise<void>;
   addExpenses: (inputs: FieldExpenseInput[]) => Promise<void>;
@@ -64,6 +66,11 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const [activeTab, setActiveTab] = useState<GastosTab>('summary');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -115,6 +122,13 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!silent) setRealtimeStatus('syncing');
         const user = await repo.getCurrentUser();
         setCurrentUser(user);
+        if (!user) {
+          const notice = repo.consumeAuthNotice?.();
+          if (notice) {
+            setAuthNotice(notice);
+            notify(notice, 'info');
+          }
+        }
         await syncForUser(user);
         setRealtimeStatus('live');
       } catch (err) {
@@ -134,6 +148,12 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const user = await repo.getCurrentUser();
         if (!active) return;
         setCurrentUser(user);
+        if (!user) {
+          const notice = repo.consumeAuthNotice?.();
+          if (notice) {
+            setAuthNotice(notice);
+          }
+        }
         await syncForUser(user);
       } catch (err) {
         if (active) {
@@ -184,6 +204,13 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await action();
         const user = await repo.getCurrentUser();
         setCurrentUser(user);
+        if (!user) {
+          const notice = repo.consumeAuthNotice?.();
+          if (notice) {
+            setAuthNotice(notice);
+            notify(notice, 'info');
+          }
+        }
         await syncForUser(user);
         setRealtimeStatus('live');
         if (successMessage) notify(successMessage, 'success');
@@ -220,17 +247,21 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     dismissToast,
     notify,
     refreshData,
-    signIn: (email, password) =>
-      runAction(async () => {
+    signIn: (email, password) => {
+      setAuthNotice(null);
+      return runAction(async () => {
         const user = await repo.signIn(email, password);
         setCurrentUser(user);
-      }, 'Sesión iniciada'),
+      }, 'Sesión iniciada');
+    },
     signOut: async () => {
       await repo.signOut();
       setCurrentUser(null);
       setSnapshot(null);
       setActiveTab('summary');
     },
+    authNotice,
+    clearAuthNotice,
     switchDemoUser: async (userId) => {
       if (!repo.switchDemoUser) return;
       await runAction(async () => {

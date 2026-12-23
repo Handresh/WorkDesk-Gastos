@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
+import {
+  formatActiveSessionConflictMessage,
+  isSessionConflictMessage,
+  parseDeviceLabel,
+  SESSION_REVOKED_MESSAGE,
+} from '../sessionHelpers';
 import { buildLogisticsCsv, buildProjectCsv } from '../csvExporter';
 import {
   buildLogisticsRecentMovements,
@@ -395,5 +401,26 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
 
     const csv = buildProjectCsv(project, expenses, advances);
     expect(csv).toContain(';Tarjeta;');
+  });
+
+  it('formatea etiquetas de dispositivo y mensajes de conflicto de sesión única', () => {
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+      ),
+    ).toBe('Chrome en Android');
+    expect(
+      parseDeviceLabel(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBe('Safari en iPhone');
+    expect(parseDeviceLabel('')).toBe('Navegador web');
+
+    const withDevice = formatActiveSessionConflictMessage('Chrome en Android');
+    expect(withDevice).toContain('WorkDesk Gastos');
+    expect(withDevice).toContain('Chrome en Android');
+    expect(isSessionConflictMessage(withDevice)).toBe(true);
+    expect(isSessionConflictMessage(SESSION_REVOKED_MESSAGE)).toBe(true);
+    expect(isSessionConflictMessage('Invalid login credentials')).toBe(false);
   });
 });

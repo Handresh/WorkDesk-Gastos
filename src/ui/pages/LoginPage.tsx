@@ -1,18 +1,33 @@
 import React, { useState } from 'react';
-import { Lock, Receipt } from 'lucide-react';
+import { AlertTriangle, Lock, Receipt } from 'lucide-react';
+import { isSessionConflictMessage } from '@/domain/sessionHelpers';
 import { useGastos } from '@/state/GastosContext';
 
 export const LoginPage: React.FC = () => {
-  const { signIn, environment } = useGastos();
+  const { signIn, environment, authNotice, clearAuthNotice } = useGastos();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const displayAlert = errorMessage || authNotice;
+  const isConflict = displayAlert ? isSessionConflictMessage(displayAlert) : false;
+
+  const clearAlerts = () => {
+    if (errorMessage) setErrorMessage(null);
+    if (authNotice) clearAuthNotice();
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    clearAlerts();
     try {
       await signIn(email, password);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : 'No se pudo iniciar sesión. Intenta nuevamente.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -40,6 +55,29 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
+        {displayAlert && (
+          <div
+            role="alert"
+            className={`mb-4 flex items-start gap-2.5 rounded-xl border p-3 text-xs ${
+              isConflict
+                ? 'border-[#FF9500]/40 bg-[#FF9500]/12 text-[#8A4800]'
+                : 'border-[#FF3B30]/35 bg-[#FF3B30]/10 text-[#B42318]'
+            }`}
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="space-y-0.5">
+              {isConflict && (
+                <p className="font-semibold">
+                  {displayAlert.toLowerCase().includes('cerrada remotamente')
+                    ? 'Sesión cerrada'
+                    : 'Sesión activa en otro dispositivo'}
+                </p>
+              )}
+              <p>{displayAlert}</p>
+            </div>
+          </div>
+        )}
+
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           <div>
             <label className="mb-1 block text-xs font-medium text-[#48484A]">Correo</label>
@@ -48,7 +86,10 @@ export const LoginPage: React.FC = () => {
               required
               className="mac-input"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                clearAlerts();
+              }}
               placeholder="tu@empresa.cl"
             />
           </div>
@@ -59,7 +100,10 @@ export const LoginPage: React.FC = () => {
               required
               className="mac-input"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearAlerts();
+              }}
               placeholder="••••••••"
             />
           </div>

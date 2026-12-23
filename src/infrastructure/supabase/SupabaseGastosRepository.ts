@@ -1,4 +1,9 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import {
+  formatActiveSessionConflictMessage,
+  getCurrentDeviceLabel,
+  SESSION_REVOKED_MESSAGE,
+} from '@/domain/sessionHelpers';
 import type {
   AppEnvironment,
   CatalogMaterial,
@@ -39,25 +44,73 @@ function dataUrlToBlob(dataUrl: string): Blob {
 export class SupabaseGastosRepository implements GastosRepository {
   readonly environment: AppEnvironment;
   readonly mode = 'supabase' as const;
+  private readonly appName = 'workdesk_gastos' as const;
+  private readonly deviceIdKey: string;
+  private readonly sessionTokenKey: string;
+  private readonly authNoticeKey: string;
+  private pendingAuthNotice: string | null = null;
 
   constructor(environment: AppEnvironment = 'production') {
     this.environment = environment;
+    this.deviceIdKey = `workdesk_gastos_${environment}_device_id_v1`;
+    this.sessionTokenKey = `workdesk_gastos_${environment}_session_token_v1`;
+    this.authNoticeKey = `workdesk_gastos_${environment}_auth_notice_v1`;
   }
 
   private get client() {
     return getSupabaseClient();
   }
 
-  async getCurrentUser(): Promise<Profile | null> {
-    const {
-      data: { user },
-    } = await this.client.auth.getUser();
-    if (!user) return null;
+  private getOrCreateDeviceId(): string {
+    if (typeof localStorage === 'undefined') {
+      return createId();
+    }
+    let existing = localStorage.getItem(this.deviceIdKey);
+    if (!existing) {
+      existing = createId();
+      localStorage.setItem(this.deviceIdKey, existing);
+    }
+    return existing;
+  }
 
+  private getStoredSessionToken(): string | null {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(this.sessionTokenKey);
+  }
+
+  private setStoredSessionToken(token: string): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(this.sessionTokenKey, token);
+  }
+
+  private clearStoredSessionToken(): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(this.sessionTokenKey);
+  }
+
+  private setAuthNotice(message: string | null): void {
+    this.pendingAuthNotice = message;
+    if (typeof sessionStorage === 'undefined') return;
+    if (message) {
+      sessionStorage.setItem(this.authNoticeKey, message);
+    } else {
+      sessionStorage.removeItem(this.authNoticeKey);
+    }
+  }
+
+  consumeAuthNotice(): string | null {
+    const notice =
+      this.pendingAuthNotice ??
+      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(this.authNoticeKey) : null);
+    this.setAuthNotice(null);
+    return notice;
+  }
+
+  private async fetchProfileById(userId: string): Promise<Profile | null> {
     const { data, error } = await this.client
       .from('profiles')
       .select('*')
-      .eq('id', user.id)
+      .eq('id', userId)
       .single();
 
     if (error || !data) return null;
@@ -71,27 +124,134 @@ export class SupabaseGastosRepository implements GastosRepository {
     };
   }
 
+  async getCurrentUser(): Promise<Profile | null> {
+    const {
+      data: { user },
+    } = await this.client.auth.getUser();
+    if (!user) return null;
+
+    const profile = await this.fetchProfileById(user.id);
+    if (!profile) return null;
+
+    const deviceId = this.getOrCreateDeviceId();
+
+    if (!profile.active) {
+      try {
+        await this.client.rpc('release_active_session', {
+          p_app_name: this.appName,
+          p_device_id: deviceId,
+        });
+      } catch {
+        // Ignorar error de red al liberar sesión de cuenta desactivada
+      }
+      this.clearStoredSessionToken();
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice('Tu cuenta se encuentra desactivada.');
+      return null;
+    }
+
+    const storedToken = this.getStoredSessionToken();
+    if (storedToken) {
+      const { data, error } = await this.client.rpc('verify_active_session', {
+        p_app_name: this.appName,
+        p_device_id: deviceId,
+        p_session_token: storedToken,
+      });
+      if (error) {
+        return profile;
+      }
+      const result = data as { valid?: boolean; reason?: string; device_label?: string } | null;
+      if (result && result.valid === false) {
+        this.clearStoredSessionToken();
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(
+          result.reason === 'replaced'
+            ? formatActiveSessionConflictMessage(result.device_label)
+            : SESSION_REVOKED_MESSAGE,
+        );
+        return null;
+      }
+    } else {
+      const newToken = createId();
+      const { data, error } = await this.client.rpc('claim_active_session', {
+        p_app_name: this.appName,
+        p_device_id: deviceId,
+        p_session_token: newToken,
+        p_device_label: getCurrentDeviceLabel(),
+      });
+      if (error) {
+        return profile;
+      }
+      const result = data as { allowed?: boolean; device_label?: string } | null;
+      if (result && result.allowed === false) {
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(formatActiveSessionConflictMessage(result.device_label));
+        return null;
+      }
+      if (result && result.allowed === true) {
+        this.setStoredSessionToken(newToken);
+      }
+    }
+
+    return profile;
+  }
+
   async signIn(email: string, password: string): Promise<Profile> {
-    const { error } = await this.client.auth.signInWithPassword({
+    const { data, error } = await this.client.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
     });
     if (error) {
       throw new Error(error.message);
     }
-    const profile = await this.getCurrentUser();
+    const userId = data.user?.id;
+    const profile = userId ? await this.fetchProfileById(userId) : null;
     if (!profile) {
+      await this.client.auth.signOut({ scope: 'local' });
       throw new Error('Tu perfil aún no está habilitado en WorkDesk.');
     }
     if (!profile.active) {
-      await this.client.auth.signOut();
+      await this.client.auth.signOut({ scope: 'local' });
       throw new Error('Tu cuenta se encuentra desactivada.');
     }
+
+    const deviceId = this.getOrCreateDeviceId();
+    const sessionToken = createId();
+    const { data: claimData, error: claimError } = await this.client.rpc('claim_active_session', {
+      p_app_name: this.appName,
+      p_device_id: deviceId,
+      p_session_token: sessionToken,
+      p_device_label: getCurrentDeviceLabel(),
+    });
+
+    if (claimError) {
+      await this.client.auth.signOut({ scope: 'local' });
+      throw new Error(claimError.message);
+    }
+
+    const claimResult = claimData as { allowed?: boolean; device_label?: string } | null;
+    if (!claimResult?.allowed) {
+      this.clearStoredSessionToken();
+      await this.client.auth.signOut({ scope: 'local' });
+      throw new Error(formatActiveSessionConflictMessage(claimResult?.device_label));
+    }
+
+    this.setStoredSessionToken(sessionToken);
+    this.setAuthNotice(null);
     return profile;
   }
 
   async signOut(): Promise<void> {
-    await this.client.auth.signOut();
+    try {
+      await this.client.rpc('release_active_session', {
+        p_app_name: this.appName,
+        p_device_id: this.getOrCreateDeviceId(),
+      });
+    } catch {
+      // Garantizar cierre de sesión local incluso sin conexión
+    }
+    this.clearStoredSessionToken();
+    await this.client.auth.signOut({ scope: 'local' });
   }
 
   async getSnapshot(): Promise<FieldSnapshot> {
@@ -485,6 +645,12 @@ export class SupabaseGastosRepository implements GastosRepository {
       for (const table of tables) {
         channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
       }
+      // Escuchar solo DELETE para detectar cierre remoto sin bucles con last_seen_at
+      channel.on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'user_active_sessions' },
+        triggerUpdate,
+      );
       channel.subscribe();
     };
 
