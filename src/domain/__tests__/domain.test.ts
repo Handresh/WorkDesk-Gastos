@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AI_MODEL, DIRECT_MODELS } from '../../infrastructure/ai/geminiScanner';
+import {
+  doesGastosTableChangeRequireAuthCheck,
+  tablesToGastosScopes,
+} from '../realtimeScopes';
 import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
 import {
   formatActiveSessionConflictMessage,
@@ -429,5 +433,15 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(DEFAULT_AI_MODEL).toBe('gemini-helium');
     expect(DIRECT_MODELS[0]).toBe('gemini-helium');
     expect(DIRECT_MODELS.length).toBeGreaterThan(1);
+  });
+
+  it('mapea tablas a scopes de sincronización parcial y detecta cambios de sesión', () => {
+    expect(
+      tablesToGastosScopes(['project_expenses', 'finance_transactions', 'project_advances']),
+    ).toEqual(['expenses', 'advances']);
+    expect(tablesToGastosScopes(['stock_items', 'logistics_purchases'])).toEqual(['logistics']);
+    expect(doesGastosTableChangeRequireAuthCheck(['project_expenses'])).toBe(false);
+    expect(doesGastosTableChangeRequireAuthCheck(['user_active_sessions'])).toBe(true);
+    expect(doesGastosTableChangeRequireAuthCheck(['profiles'])).toBe(true);
   });
 });

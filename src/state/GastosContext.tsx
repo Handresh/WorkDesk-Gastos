@@ -1,4 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { GastosSyncScope } from '@/domain/realtimeScopes';
 import {
   LOGISTICS_TARGET_ID,
   type AppEnvironment,
@@ -68,6 +77,13 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
+  const currentUserRef = useRef<Profile | null>(null);
+  currentUserRef.current = currentUser;
+  const syncInFlightRef = useRef(false);
+  const pendingFullRef = useRef(false);
+  const pendingAuthRef = useRef(false);
+  const pendingScopesRef = useRef<Set<GastosSyncScope>>(new Set());
+
   const clearAuthNotice = useCallback(() => {
     setAuthNotice(null);
   }, []);
@@ -96,12 +112,15 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const syncForUser = useCallback(
-    async (user: Profile | null) => {
+    async (user: Profile | null, scopes?: GastosSyncScope[]) => {
       if (!user) {
         setSnapshot(null);
         return;
       }
-      const next = await repo.getSnapshot();
+      const next =
+        scopes && scopes.length > 0 && repo.getPartialSnapshot
+          ? await repo.getPartialSnapshot(scopes, user)
+          : await repo.getSnapshot(user);
       setSnapshot(next);
       setActiveProjectIdState((prev) => {
         if (prev === LOGISTICS_TARGET_ID) return prev;
@@ -117,25 +136,71 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const refreshData = useCallback(
-    async (silent = false) => {
-      try {
-        if (!silent) setRealtimeStatus('syncing');
-        const user = await repo.getCurrentUser();
-        setCurrentUser(user);
-        if (!user) {
-          const notice = repo.consumeAuthNotice?.();
-          if (notice) {
-            setAuthNotice(notice);
-            notify(notice, 'info');
+    async (
+      silent = false,
+      options?: { scopes?: GastosSyncScope[]; checkAuth?: boolean },
+    ) => {
+      const requestedScopes = options?.scopes;
+      const requestedAuth = options?.checkAuth ?? true;
+
+      if (syncInFlightRef.current) {
+        if (requestedAuth) pendingAuthRef.current = true;
+        if (!requestedScopes || requestedScopes.length === 0) {
+          pendingFullRef.current = true;
+        } else {
+          for (const s of requestedScopes) {
+            pendingScopesRef.current.add(s);
           }
         }
-        await syncForUser(user);
-        setRealtimeStatus('live');
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      let currentScopes = requestedScopes;
+      let currentCheckAuth = requestedAuth;
+
+      try {
+        while (true) {
+          if (!silent) setRealtimeStatus('syncing');
+
+          let user = currentUserRef.current;
+          if (currentCheckAuth || !user) {
+            user = await repo.getCurrentUser();
+            currentUserRef.current = user;
+            setCurrentUser(user);
+            if (!user) {
+              const notice = repo.consumeAuthNotice?.();
+              if (notice) {
+                setAuthNotice(notice);
+                notify(notice, 'info');
+              }
+            }
+          }
+
+          await syncForUser(user, currentScopes);
+          setRealtimeStatus('live');
+
+          const hasPending =
+            pendingFullRef.current ||
+            pendingAuthRef.current ||
+            pendingScopesRef.current.size > 0;
+          if (!hasPending) break;
+
+          currentCheckAuth = pendingAuthRef.current;
+          currentScopes = pendingFullRef.current
+            ? undefined
+            : Array.from(pendingScopesRef.current);
+          pendingFullRef.current = false;
+          pendingAuthRef.current = false;
+          pendingScopesRef.current.clear();
+        }
       } catch (err) {
         setRealtimeStatus('offline');
         if (!silent) {
           notify(err instanceof Error ? err.message : 'Error sincronizando datos', 'error');
         }
+      } finally {
+        syncInFlightRef.current = false;
       }
     },
     [notify, repo, syncForUser],
@@ -174,8 +239,11 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!currentUserId) return;
 
-    const unsubscribe = repo.subscribe(() => {
-      void refreshData(true);
+    const unsubscribe = repo.subscribe((event) => {
+      void refreshData(true, {
+        scopes: event.scopes,
+        checkAuth: Boolean(event.requiresAuthCheck),
+      });
     });
 
     const handleVisibility = () => {
@@ -198,20 +266,29 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [currentUserId, refreshData, repo]);
 
   const runAction = useCallback(
-    async (action: () => Promise<void>, successMessage?: string) => {
+    async (
+      action: () => Promise<void>,
+      successMessage?: string,
+      scopes?: GastosSyncScope[],
+    ) => {
       try {
         setRealtimeStatus('syncing');
         await action();
-        const user = await repo.getCurrentUser();
-        setCurrentUser(user);
-        if (!user) {
-          const notice = repo.consumeAuthNotice?.();
-          if (notice) {
-            setAuthNotice(notice);
-            notify(notice, 'info');
+        if (scopes && scopes.length > 0 && currentUserRef.current) {
+          await syncForUser(currentUserRef.current, scopes);
+        } else {
+          const user = await repo.getCurrentUser();
+          currentUserRef.current = user;
+          setCurrentUser(user);
+          if (!user) {
+            const notice = repo.consumeAuthNotice?.();
+            if (notice) {
+              setAuthNotice(notice);
+              notify(notice, 'info');
+            }
           }
+          await syncForUser(user);
         }
-        await syncForUser(user);
         setRealtimeStatus('live');
         if (successMessage) notify(successMessage, 'success');
       } catch (err) {
@@ -278,19 +355,19 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     addExpenses: (inputs) =>
       runAction(async () => {
         await repo.addExpenses(inputs);
-      }, `${inputs.length} gasto(s) guardado(s)`),
+      }, `${inputs.length} gasto(s) guardado(s)`, ['expenses']),
     deleteExpense: (expenseId) =>
       runAction(async () => {
         await repo.deleteExpense(expenseId);
-      }, 'Gasto eliminado'),
+      }, 'Gasto eliminado', ['expenses']),
     addLogisticsPurchases: (inputs) =>
       runAction(async () => {
         await repo.addLogisticsPurchases(inputs);
-      }, `${inputs.length} compra(s) ingresada(s) a Logística`),
+      }, `${inputs.length} compra(s) ingresada(s) a Logística`, ['logistics']),
     deleteLogisticsPurchase: (purchaseId) =>
       runAction(async () => {
         await repo.deleteLogisticsPurchase(purchaseId);
-      }, 'Compra eliminada y descontada del stock'),
+      }, 'Compra eliminada y descontada del stock', ['logistics']),
     uploadReceiptImage: (dataUrl, prefix) => repo.uploadReceiptImage(dataUrl, prefix),
     getReceiptImageUrl: (receiptPath) => repo.getReceiptImageUrl(receiptPath),
   };

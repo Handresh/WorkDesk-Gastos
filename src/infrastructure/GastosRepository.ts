@@ -1,3 +1,4 @@
+import type { GastosSyncScope } from '@/domain/realtimeScopes';
 import type {
   AppEnvironment,
   DataMode,
@@ -11,6 +12,8 @@ import type {
 
 export interface RealtimeEvent {
   summary: string;
+  scopes?: GastosSyncScope[];
+  requiresAuthCheck?: boolean;
   timestamp: string;
 }
 
@@ -24,7 +27,11 @@ export interface GastosRepository {
   switchDemoUser?(userId: string): Promise<Profile>;
   resetDemoData?(): Promise<FieldSnapshot>;
 
-  getSnapshot(): Promise<FieldSnapshot>;
+  getSnapshot(knownUser?: Profile | null): Promise<FieldSnapshot>;
+  getPartialSnapshot?(
+    scopes: GastosSyncScope[],
+    knownUser?: Profile | null,
+  ): Promise<FieldSnapshot>;
   addExpenses(inputs: FieldExpenseInput[]): Promise<FieldExpense[]>;
   deleteExpense(expenseId: string): Promise<void>;
   addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]>;

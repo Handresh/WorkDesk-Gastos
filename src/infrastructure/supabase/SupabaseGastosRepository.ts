@@ -1,5 +1,10 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import {
+  doesGastosTableChangeRequireAuthCheck,
+  tablesToGastosScopes,
+  type GastosSyncScope,
+} from '@/domain/realtimeScopes';
+import {
   formatActiveSessionConflictMessage,
   getCurrentDeviceLabel,
   SESSION_REVOKED_MESSAGE,
@@ -49,6 +54,8 @@ export class SupabaseGastosRepository implements GastosRepository {
   private readonly sessionTokenKey: string;
   private readonly authNoticeKey: string;
   private pendingAuthNotice: string | null = null;
+  private cachedProfile: Profile | null = null;
+  private cachedSnapshot: FieldSnapshot | null = null;
 
   constructor(environment: AppEnvironment = 'production') {
     this.environment = environment;
@@ -126,14 +133,84 @@ export class SupabaseGastosRepository implements GastosRepository {
 
   async getCurrentUser(): Promise<Profile | null> {
     const {
-      data: { user },
-    } = await this.client.auth.getUser();
-    if (!user) return null;
-
-    const profile = await this.fetchProfileById(user.id);
-    if (!profile) return null;
+      data: { session },
+    } = await this.client.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) {
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
+      return null;
+    }
 
     const deviceId = this.getOrCreateDeviceId();
+    const storedToken = this.getStoredSessionToken();
+
+    if (storedToken) {
+      const [profile, verifyRes] = await Promise.all([
+        this.fetchProfileById(userId),
+        this.client.rpc('verify_active_session', {
+          p_app_name: this.appName,
+          p_device_id: deviceId,
+          p_session_token: storedToken,
+        }),
+      ]);
+
+      if (!profile) {
+        this.cachedProfile = null;
+        this.cachedSnapshot = null;
+        return null;
+      }
+
+      if (!profile.active) {
+        try {
+          await this.client.rpc('release_active_session', {
+            p_app_name: this.appName,
+            p_device_id: deviceId,
+          });
+        } catch {
+          // Ignorar error de red al liberar sesión de cuenta desactivada
+        }
+        this.clearStoredSessionToken();
+        this.cachedProfile = null;
+        this.cachedSnapshot = null;
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice('Tu cuenta se encuentra desactivada.');
+        return null;
+      }
+
+      if (verifyRes.error) {
+        this.cachedProfile = profile;
+        return profile;
+      }
+
+      const result = verifyRes.data as {
+        valid?: boolean;
+        reason?: string;
+        device_label?: string;
+      } | null;
+      if (result && result.valid === false) {
+        this.clearStoredSessionToken();
+        this.cachedProfile = null;
+        this.cachedSnapshot = null;
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(
+          result.reason === 'replaced'
+            ? formatActiveSessionConflictMessage(result.device_label)
+            : SESSION_REVOKED_MESSAGE,
+        );
+        return null;
+      }
+
+      this.cachedProfile = profile;
+      return profile;
+    }
+
+    const profile = await this.fetchProfileById(userId);
+    if (!profile) {
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
+      return null;
+    }
 
     if (!profile.active) {
       try {
@@ -145,58 +222,43 @@ export class SupabaseGastosRepository implements GastosRepository {
         // Ignorar error de red al liberar sesión de cuenta desactivada
       }
       this.clearStoredSessionToken();
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
       await this.client.auth.signOut({ scope: 'local' });
       this.setAuthNotice('Tu cuenta se encuentra desactivada.');
       return null;
     }
 
-    const storedToken = this.getStoredSessionToken();
-    if (storedToken) {
-      const { data, error } = await this.client.rpc('verify_active_session', {
-        p_app_name: this.appName,
-        p_device_id: deviceId,
-        p_session_token: storedToken,
-      });
-      if (error) {
-        return profile;
-      }
-      const result = data as { valid?: boolean; reason?: string; device_label?: string } | null;
-      if (result && result.valid === false) {
-        this.clearStoredSessionToken();
-        await this.client.auth.signOut({ scope: 'local' });
-        this.setAuthNotice(
-          result.reason === 'replaced'
-            ? formatActiveSessionConflictMessage(result.device_label)
-            : SESSION_REVOKED_MESSAGE,
-        );
-        return null;
-      }
-    } else {
-      const newToken = createId();
-      const { data, error } = await this.client.rpc('claim_active_session', {
-        p_app_name: this.appName,
-        p_device_id: deviceId,
-        p_session_token: newToken,
-        p_device_label: getCurrentDeviceLabel(),
-      });
-      if (error) {
-        return profile;
-      }
-      const result = data as { allowed?: boolean; device_label?: string } | null;
-      if (result && result.allowed === false) {
-        await this.client.auth.signOut({ scope: 'local' });
-        this.setAuthNotice(formatActiveSessionConflictMessage(result.device_label));
-        return null;
-      }
-      if (result && result.allowed === true) {
-        this.setStoredSessionToken(newToken);
-      }
+    const newToken = createId();
+    const { data, error } = await this.client.rpc('claim_active_session', {
+      p_app_name: this.appName,
+      p_device_id: deviceId,
+      p_session_token: newToken,
+      p_device_label: getCurrentDeviceLabel(),
+    });
+    if (error) {
+      this.cachedProfile = profile;
+      return profile;
+    }
+    const result = data as { allowed?: boolean; device_label?: string } | null;
+    if (result && result.allowed === false) {
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice(formatActiveSessionConflictMessage(result.device_label));
+      return null;
+    }
+    if (result && result.allowed === true) {
+      this.setStoredSessionToken(newToken);
     }
 
+    this.cachedProfile = profile;
     return profile;
   }
 
   async signIn(email: string, password: string): Promise<Profile> {
+    this.cachedProfile = null;
+    this.cachedSnapshot = null;
     const { data, error } = await this.client.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
@@ -238,6 +300,7 @@ export class SupabaseGastosRepository implements GastosRepository {
 
     this.setStoredSessionToken(sessionToken);
     this.setAuthNotice(null);
+    this.cachedProfile = profile;
     return profile;
   }
 
@@ -251,73 +314,14 @@ export class SupabaseGastosRepository implements GastosRepository {
       // Garantizar cierre de sesión local incluso sin conexión
     }
     this.clearStoredSessionToken();
+    this.cachedProfile = null;
+    this.cachedSnapshot = null;
     await this.client.auth.signOut({ scope: 'local' });
   }
 
-  async getSnapshot(): Promise<FieldSnapshot> {
-    const user = await this.getCurrentUser();
-    const isAdmin = user?.role === 'admin';
-
-    const [
-      profilesRes,
-      projectsRes,
-      materialsRes,
-      expensesRes,
-      advancesRes,
-      financeAdvancesRes,
-      stockItemsRes,
-      logisticsPurchasesRes,
-    ] = await Promise.all([
-      this.client.from('profiles').select('*').order('full_name'),
-      this.client
-        .from('projects')
-        .select(
-          'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
-        )
-        .order('updated_at', { ascending: false }),
-      this.client
-        .from('materials')
-        .select('id, code, name, unit, unit_price, category')
-        .order('name'),
-      this.client
-        .from('project_expenses')
-        .select('*')
-        .in('category', ['materiales', 'maquinarias_herramientas'])
-        .order('expense_date', { ascending: false }),
-      this.client
-        .from('project_advances')
-        .select('*')
-        .order('advance_date', { ascending: false }),
-      this.client
-        .from('finance_transactions')
-        .select(
-          'id, project_id, amount, tx_date, description, payment_method, counterparty, document_ref, category, created_by, created_at',
-        )
-        .eq('tx_type', 'ingreso')
-        .not('project_id', 'is', null)
-        .neq('category', 'aporte_capital')
-        .order('tx_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-      this.client
-        .from('stock_items')
-        .select('id, code, name, category, unit, quantity, location')
-        .order('name'),
-      this.client
-        .from('logistics_purchases')
-        .select('*')
-        .order('purchase_date', { ascending: false })
-        .order('created_at', { ascending: false }),
-    ]);
-
+  private async fetchProfilesSlice(): Promise<Pick<FieldSnapshot, 'profiles'>> {
+    const profilesRes = await this.client.from('profiles').select('*').order('full_name');
     if (profilesRes.error) throw new Error(profilesRes.error.message);
-    if (projectsRes.error) throw new Error(projectsRes.error.message);
-    if (materialsRes.error) throw new Error(materialsRes.error.message);
-    if (expensesRes.error) throw new Error(expensesRes.error.message);
-    if (advancesRes.error) throw new Error(advancesRes.error.message);
-    if (financeAdvancesRes.error) throw new Error(financeAdvancesRes.error.message);
-    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
-    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
-
     const profiles: Profile[] = (profilesRes.data ?? []).map((row) => ({
       id: String(row.id),
       fullName: String(row.full_name ?? ''),
@@ -326,7 +330,17 @@ export class SupabaseGastosRepository implements GastosRepository {
       jobTitle: String(row.job_title ?? ''),
       active: Boolean(row.active ?? true),
     }));
+    return { profiles };
+  }
 
+  private async fetchProjectsSlice(isAdmin: boolean): Promise<Pick<FieldSnapshot, 'projects'>> {
+    const projectsRes = await this.client
+      .from('projects')
+      .select(
+        'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
+      )
+      .order('updated_at', { ascending: false });
+    if (projectsRes.error) throw new Error(projectsRes.error.message);
     const projects: FieldProject[] = (projectsRes.data ?? []).map((row) => ({
       id: String(row.id),
       projectNumber: String(row.project_number ?? ''),
@@ -336,7 +350,15 @@ export class SupabaseGastosRepository implements GastosRepository {
       estMateriales: isAdmin ? Number(row.est_materiales ?? 0) : null,
       estMaquinarias: isAdmin ? Number(row.est_maquinarias_herramientas ?? 0) : null,
     }));
+    return { projects };
+  }
 
+  private async fetchMaterialsSlice(): Promise<Pick<FieldSnapshot, 'materials'>> {
+    const materialsRes = await this.client
+      .from('materials')
+      .select('id, code, name, unit, unit_price, category')
+      .order('name');
+    if (materialsRes.error) throw new Error(materialsRes.error.message);
     const materials: CatalogMaterial[] = (materialsRes.data ?? []).map((row) => ({
       id: String(row.id),
       code: String(row.code ?? ''),
@@ -345,7 +367,16 @@ export class SupabaseGastosRepository implements GastosRepository {
       unitPrice: Number(row.unit_price ?? 0),
       category: String(row.category ?? 'General'),
     }));
+    return { materials };
+  }
 
+  private async fetchExpensesSlice(): Promise<Pick<FieldSnapshot, 'expenses'>> {
+    const expensesRes = await this.client
+      .from('project_expenses')
+      .select('*')
+      .in('category', ['materiales', 'maquinarias_herramientas'])
+      .order('expense_date', { ascending: false });
+    if (expensesRes.error) throw new Error(expensesRes.error.message);
     const expenses: FieldExpense[] = (expensesRes.data ?? []).map((row) => ({
       id: String(row.id),
       projectId: String(row.project_id),
@@ -367,6 +398,28 @@ export class SupabaseGastosRepository implements GastosRepository {
       createdBy: String(row.created_by),
       createdAt: String(row.created_at ?? ''),
     }));
+    return { expenses };
+  }
+
+  private async fetchAdvancesSlice(): Promise<Pick<FieldSnapshot, 'advances'>> {
+    const [advancesRes, financeAdvancesRes] = await Promise.all([
+      this.client
+        .from('project_advances')
+        .select('*')
+        .order('advance_date', { ascending: false }),
+      this.client
+        .from('finance_transactions')
+        .select(
+          'id, project_id, amount, tx_date, description, payment_method, counterparty, document_ref, category, created_by, created_at',
+        )
+        .eq('tx_type', 'ingreso')
+        .not('project_id', 'is', null)
+        .neq('category', 'aporte_capital')
+        .order('tx_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+    ]);
+    if (advancesRes.error) throw new Error(advancesRes.error.message);
+    if (financeAdvancesRes.error) throw new Error(financeAdvancesRes.error.message);
 
     const financeAdvances: FieldAdvance[] = (financeAdvancesRes.data ?? []).map((row) => ({
       id: `fin-${String(row.id)}`,
@@ -410,6 +463,25 @@ export class SupabaseGastosRepository implements GastosRepository {
       if (dateCmp !== 0) return dateCmp;
       return b.createdAt.localeCompare(a.createdAt);
     });
+    return { advances };
+  }
+
+  private async fetchLogisticsSlice(): Promise<
+    Pick<FieldSnapshot, 'stockItems' | 'logisticsPurchases'>
+  > {
+    const [stockItemsRes, logisticsPurchasesRes] = await Promise.all([
+      this.client
+        .from('stock_items')
+        .select('id, code, name, category, unit, quantity, location')
+        .order('name'),
+      this.client
+        .from('logistics_purchases')
+        .select('*')
+        .order('purchase_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+    ]);
+    if (stockItemsRes.error) throw new Error(stockItemsRes.error.message);
+    if (logisticsPurchasesRes.error) throw new Error(logisticsPurchasesRes.error.message);
 
     const stockItems: FieldStockItem[] = (stockItemsRes.data ?? []).map((row) => ({
       id: String(row.id),
@@ -447,20 +519,81 @@ export class SupabaseGastosRepository implements GastosRepository {
       createdBy: String(row.created_by),
       createdAt: String(row.created_at ?? ''),
     }));
+    return { stockItems, logisticsPurchases };
+  }
 
-    return {
-      profiles,
-      projects,
-      materials,
-      expenses,
-      advances,
-      stockItems,
-      logisticsPurchases,
+  private fetchScopeSlice(
+    scope: GastosSyncScope,
+    isAdmin: boolean,
+  ): Promise<Partial<FieldSnapshot>> {
+    switch (scope) {
+      case 'profiles':
+        return this.fetchProfilesSlice();
+      case 'projects':
+        return this.fetchProjectsSlice(isAdmin);
+      case 'materials':
+        return this.fetchMaterialsSlice();
+      case 'expenses':
+        return this.fetchExpensesSlice();
+      case 'advances':
+        return this.fetchAdvancesSlice();
+      case 'logistics':
+        return this.fetchLogisticsSlice();
+    }
+  }
+
+  async getSnapshot(knownUser?: Profile | null): Promise<FieldSnapshot> {
+    const user = knownUser ?? this.cachedProfile ?? (await this.getCurrentUser());
+    const isAdmin = user?.role === 'admin';
+
+    const [
+      profilesSlice,
+      projectsSlice,
+      materialsSlice,
+      expensesSlice,
+      advancesSlice,
+      logisticsSlice,
+    ] = await Promise.all([
+      this.fetchProfilesSlice(),
+      this.fetchProjectsSlice(isAdmin),
+      this.fetchMaterialsSlice(),
+      this.fetchExpensesSlice(),
+      this.fetchAdvancesSlice(),
+      this.fetchLogisticsSlice(),
+    ]);
+
+    const snapshot: FieldSnapshot = {
+      ...profilesSlice,
+      ...projectsSlice,
+      ...materialsSlice,
+      ...expensesSlice,
+      ...advancesSlice,
+      ...logisticsSlice,
     };
+    this.cachedSnapshot = snapshot;
+    return snapshot;
+  }
+
+  async getPartialSnapshot(
+    scopes: GastosSyncScope[],
+    knownUser?: Profile | null,
+  ): Promise<FieldSnapshot> {
+    if (!this.cachedSnapshot || scopes.length === 0) {
+      return this.getSnapshot(knownUser);
+    }
+    const user = knownUser ?? this.cachedProfile ?? (await this.getCurrentUser());
+    const isAdmin = user?.role === 'admin';
+    const uniqueScopes = Array.from(new Set(scopes));
+    const slices = await Promise.all(
+      uniqueScopes.map((scope) => this.fetchScopeSlice(scope, isAdmin)),
+    );
+    const merged: FieldSnapshot = Object.assign({}, this.cachedSnapshot, ...slices);
+    this.cachedSnapshot = merged;
+    return merged;
   }
 
   async addExpenses(inputs: FieldExpenseInput[]): Promise<FieldExpense[]> {
-    const user = await this.getCurrentUser();
+    const user = this.cachedProfile ?? (await this.getCurrentUser());
     if (!user) throw new Error('Debes iniciar sesión.');
 
     const now = new Date().toISOString();
@@ -578,7 +711,7 @@ export class SupabaseGastosRepository implements GastosRepository {
 
   async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
     if (!dataUrl) return '';
-    const user = await this.getCurrentUser();
+    const user = this.cachedProfile ?? (await this.getCurrentUser());
     if (!user) throw new Error('Debes iniciar sesión para subir comprobantes.');
 
     const filePath = `${user.id}/${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
@@ -615,21 +748,32 @@ export class SupabaseGastosRepository implements GastosRepository {
       'materials',
       'stock_items',
       'logistics_purchases',
+      'profiles',
     ];
     let disposed = false;
     let channel: RealtimeChannel | null = null;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingTables = new Set<string>();
 
-    const triggerUpdate = () => {
+    const flush = () => {
       if (disposed) return;
+      debounceTimer = null;
+      const changed = pendingTables;
+      pendingTables = new Set<string>();
+      if (changed.size === 0) return;
+      listener({
+        summary: 'Sincronización en vivo con WorkDesk',
+        scopes: tablesToGastosScopes(changed),
+        requiresAuthCheck: doesGastosTableChangeRequireAuthCheck(changed),
+        timestamp: new Date().toISOString(),
+      });
+    };
+
+    const scheduleTableChange = (table: string) => {
+      if (disposed) return;
+      pendingTables.add(table);
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        if (disposed) return;
-        listener({
-          summary: 'Sincronización en vivo con WorkDesk',
-          timestamp: new Date().toISOString(),
-        });
-      }, 250);
+      debounceTimer = setTimeout(flush, 60);
     };
 
     const connect = async () => {
@@ -643,13 +787,17 @@ export class SupabaseGastosRepository implements GastosRepository {
 
       channel = this.client.channel(`workdesk-gastos-realtime-${Date.now()}`);
       for (const table of tables) {
-        channel.on('postgres_changes', { event: '*', schema: 'public', table }, triggerUpdate);
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+          scheduleTableChange(table);
+        });
       }
       // Escuchar solo DELETE para detectar cierre remoto sin bucles con last_seen_at
       channel.on(
         'postgres_changes',
         { event: 'DELETE', schema: 'public', table: 'user_active_sessions' },
-        triggerUpdate,
+        () => {
+          scheduleTableChange('user_active_sessions');
+        },
       );
       channel.subscribe();
     };
