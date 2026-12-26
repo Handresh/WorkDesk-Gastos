@@ -1,3 +1,4 @@
+import { getTodayISO } from '@/domain/currency';
 import type {
   FieldExpense,
   FieldExpenseInput,
@@ -215,7 +216,7 @@ export class LocalGastosRepository implements GastosRepository {
         category: inp.category,
         description: desc,
         amount: Math.max(0, Math.round(inp.amount)),
-        date: inp.date || now.slice(0, 10),
+        date: inp.date || getTodayISO(),
         documentRef: inp.documentRef.trim(),
         documentType: inp.documentType,
         vendor: inp.vendor.trim(),

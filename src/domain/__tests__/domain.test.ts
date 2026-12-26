@@ -8,7 +8,13 @@ import {
   doesGastosTableChangeRequireAuthCheck,
   tablesToGastosScopes,
 } from '../realtimeScopes';
-import { formatCLP, formatDateNumericCL, parseLocalizedNumber } from '../currency';
+import {
+  formatCLP,
+  formatDateNumericCL,
+  formatLocalDateISO,
+  getTodayISO,
+  parseLocalizedNumber,
+} from '../currency';
 import {
   formatActiveSessionConflictMessage,
   isSessionConflictMessage,
@@ -125,6 +131,13 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(recalculateUnitPriceFromSubtotal(4500, 4, 10)).toBe(1250);
     expect(recalculateUnitPriceFromSubtotal(1000, 0, 0)).toBe(0);
     expect(recalculateUnitPriceFromSubtotal(1000, 2, 100)).toBe(0);
+  });
+
+  it('usa fecha local en formatLocalDateISO y getTodayISO sin desfase UTC (F-09)', () => {
+    const lateLocalNight = new Date(2026, 11, 31, 23, 45, 0);
+    expect(formatLocalDateISO(lateLocalNight)).toBe('2026-12-31');
+    expect(getTodayISO(0, lateLocalNight)).toBe('2026-12-31');
+    expect(getTodayISO(1, lateLocalNight)).toBe('2027-01-01');
   });
 
   it('calcula resumen de rendición, categorías y exporta CSV', () => {

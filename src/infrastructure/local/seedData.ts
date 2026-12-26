@@ -1,7 +1,8 @@
+import { getTodayISO } from '@/domain/currency';
 import type { FieldSnapshot } from '@/domain/types';
 
 export function createDemoSnapshot(): FieldSnapshot {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayISO();
   const now = new Date().toISOString();
 
   return {

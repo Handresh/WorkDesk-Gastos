@@ -1,4 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { getTodayISO } from '@/domain/currency';
 import {
   doesGastosTableChangeRequireAuthCheck,
   tablesToGastosScopes,
@@ -614,7 +615,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       category: inp.category,
       description: inp.description.trim(),
       amount: Math.max(0, Math.round(inp.amount)),
-      expense_date: inp.date || now.slice(0, 10),
+      expense_date: inp.date || getTodayISO(),
       document_ref: inp.documentRef.trim(),
       document_type: inp.documentType,
       vendor: inp.vendor.trim(),
@@ -662,13 +663,13 @@ export class SupabaseGastosRepository implements GastosRepository {
   }
 
   async addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]> {
-    const now = new Date().toISOString().slice(0, 10);
+    const today = getTodayISO();
     const payload = inputs.map((inp) => ({
       stock_item_id: inp.stockItemId ?? null,
       category: inp.category,
       description: inp.description.trim(),
       amount: Math.max(0, Math.round(inp.amount)),
-      purchase_date: inp.date || now,
+      purchase_date: inp.date || today,
       document_ref: inp.documentRef.trim(),
       document_type: inp.documentType,
       vendor: inp.vendor.trim(),
