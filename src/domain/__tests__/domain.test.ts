@@ -470,4 +470,73 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(doesGastosTableChangeRequireAuthCheck(['user_active_sessions'])).toBe(true);
     expect(doesGastosTableChangeRequireAuthCheck(['profiles'])).toBe(true);
   });
+
+  it('neutraliza CSV Formula Injection conservando números negativos en reportes (S-07)', () => {
+    const project: FieldProject = {
+      id: 'p-csv',
+      projectNumber: 'PROY-2026-010',
+      title: '=1+1',
+      address: '+Av. Principal',
+      status: 'en_progreso',
+      estMateriales: null,
+      estMaquinarias: null,
+    };
+    const expenses: FieldExpense[] = [
+      {
+        id: 'e-csv',
+        projectId: project.id,
+        category: 'materiales',
+        description: '- Tuerca M8',
+        amount: 12000,
+        date: '2026-01-10',
+        documentRef: '@SUM(A1:A2)',
+        documentType: 'boleta',
+        vendor: '=HACKER',
+        quantity: 2,
+        unit: 'Unid',
+        unitPrice: 6000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u-1',
+        createdAt: '2026-01-10T00:00:00Z',
+      },
+    ];
+    const projCsv = buildProjectCsv(project, expenses, []);
+    expect(projCsv).toContain(`'- Tuerca M8`);
+    expect(projCsv).toContain(`'@SUM(A1:A2)`);
+    expect(projCsv).toContain(`'=HACKER`);
+    expect(projCsv).toContain(';-12000');
+
+    const purchases: LogisticsPurchase[] = [
+      {
+        id: 'lp-csv',
+        stockItemId: null,
+        stockMovementId: null,
+        category: 'materiales',
+        description: '=CMD|calc',
+        amount: 5000,
+        date: '2026-01-10',
+        documentRef: '+123',
+        documentType: 'boleta',
+        vendor: '@Evil',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 5000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u-1',
+        createdAt: '2026-01-10T00:00:00Z',
+      },
+    ];
+    const logCsv = buildLogisticsCsv(purchases);
+    expect(logCsv).toContain(`'=CMD|calc`);
+    expect(logCsv).toContain(`'+123`);
+    expect(logCsv).toContain(`'@Evil`);
+  });
 });

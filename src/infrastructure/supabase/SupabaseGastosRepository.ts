@@ -26,6 +26,7 @@ import type {
 } from '@/domain/types';
 import type { GastosRepository, RealtimeEvent } from '@/infrastructure/GastosRepository';
 import { clearLegacyLocalGeminiApiKey } from '@/infrastructure/ai/geminiScanner';
+import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from './client';
 
 function createId(): string {
@@ -736,15 +737,32 @@ export class SupabaseGastosRepository implements GastosRepository {
   }
 
   async getReceiptImageUrl(receiptPath: string): Promise<string | null> {
-    if (!receiptPath) return null;
-    if (receiptPath.startsWith('data:') || receiptPath.startsWith('http')) {
-      return receiptPath;
+    const clean = (receiptPath || '').trim();
+    if (!clean) return null;
+    if (
+      /^[a-z][a-z0-9+.-]*:/i.test(clean) ||
+      clean.startsWith('/') ||
+      clean.includes('//') ||
+      clean.includes('\\') ||
+      clean.includes('..') ||
+      !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9._-]+)+$/.test(clean)
+    ) {
+      throw new Error('Ruta de comprobante no válida.');
     }
     const { data, error } = await this.client.storage
       .from('receipts')
-      .createSignedUrl(receiptPath, 3600);
+      .createSignedUrl(clean, 3600);
     if (error || !data?.signedUrl) {
       throw new Error('No se pudo cargar la imagen del comprobante.');
+    }
+    const { supabaseUrl } = getAppConfig();
+    const expectedOrigin = supabaseUrl ? new URL(supabaseUrl).origin : '';
+    const parsedSigned = new URL(data.signedUrl);
+    if (
+      parsedSigned.protocol !== 'https:' ||
+      (expectedOrigin && parsedSigned.origin !== expectedOrigin)
+    ) {
+      throw new Error('Enlace de comprobante no válido.');
     }
     return data.signedUrl;
   }

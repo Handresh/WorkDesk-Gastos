@@ -7,11 +7,15 @@ import {
 import type { FieldAdvance, FieldExpense, FieldProject, LogisticsPurchase } from './types';
 
 function escapeCsvCell(val: unknown): string {
-  const str = String(val ?? '');
-  if (/[;"\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return String(val);
   }
-  return str;
+  const raw = String(val ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw.trimStart()) ? `'${raw}` : raw;
+  if (/[;"\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 export function buildProjectCsv(
