@@ -1,10 +1,32 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const ALLOWED_ORIGINS = new Set([
+  "https://handresh.github.io",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:5174",
+  "http://127.0.0.1:5174",
+]);
+
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+const MAX_BASE64_CHARS = 8 * 1024 * 1024; // ~6 MB binarios
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : "https://handresh.github.io";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
 
 const MODELS = [
   "gemini-helium",
@@ -171,11 +193,28 @@ const TRANSFER_SCHEMA = {
   required: ["monto", "banco", "remitente", "numeroOperacion"],
 };
 
-function jsonResponse(body: unknown, status = 200) {
+function jsonResponse(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: { ...getCorsHeaders(req), "Content-Type": "application/json" },
   });
+}
+
+function safeParseGeminiJson(rawText: string): Record<string, unknown> | null {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  if (!cleaned) return null;
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unknown) {
@@ -211,10 +250,22 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
       const payload = await res.json().catch(() => null);
       if (res.ok) {
         const text = payload?.candidates?.[0]?.content?.parts
-          ?.filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === "string")
+          ?.filter(
+            (p: { thought?: boolean; text?: string }) =>
+              !p.thought && typeof p.text === "string",
+          )
           .map((p: { text: string }) => p.text)
           .join("");
-        return { ok: true as const, model, text: text || "" };
+        const cleanText = String(text ?? "").trim();
+        if (payload?.promptFeedback?.blockReason || !cleanText) {
+          return {
+            ok: false as const,
+            status: 422,
+            error:
+              "La IA no pudo leer el documento (respuesta vacía o filtrada). Intenta con una foto más nítida.",
+          };
+        }
+        return { ok: true as const, model, text: cleanText };
       }
 
       lastStatus = res.status;
@@ -240,12 +291,55 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: CORS_HEADERS });
+    return new Response("ok", { headers: getCorsHeaders(req) });
+  }
+  if (req.method !== "POST") {
+    return jsonResponse(req, { error: "Método no permitido." }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse(req, { error: "Configuración del servidor incompleta." }, 500);
+  }
+
+  const authHeader = req.headers.get("authorization") ?? "";
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!token) {
+    return jsonResponse(req, { error: "Falta autenticación." }, 401);
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const {
+    data: { user: caller },
+    error: callerError,
+  } = await adminClient.auth.getUser(token);
+
+  if (callerError || !caller) {
+    return jsonResponse(req, { error: "Sesión inválida o expirada." }, 401);
+  }
+
+  const { data: callerProfile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("active")
+    .eq("id", caller.id)
+    .single();
+
+  if (profileError || !callerProfile?.active) {
+    return jsonResponse(
+      req,
+      { error: "Tu cuenta no está activa para usar el escaneo IA." },
+      403,
+    );
   }
 
   const apiKey = (Deno.env.get("GEMINI_API_KEY") || "").trim();
   if (!apiKey) {
     return jsonResponse(
+      req,
       {
         code: "MISSING_SERVER_API_KEY",
         error: "GEMINI_API_KEY no configurada en Supabase Secrets.",
@@ -261,15 +355,29 @@ Deno.serve(async (req: Request) => {
     if (mode === "ping") {
       const result = await callGemini(apiKey, [{ text: "Responde solo OK." }]);
       if (!result.ok) {
-        return jsonResponse({ error: result.error }, result.status);
+        return jsonResponse(req, { error: result.error }, result.status);
       }
-      return jsonResponse({ ok: true, model: result.model });
+      return jsonResponse(req, { ok: true, model: result.model });
     }
 
-    const base64Data = String(body?.base64Data || "");
-    const mimeType = String(body?.mimeType || "image/jpeg");
+    const base64Data = String(body?.base64Data || "").trim();
+    const mimeType = String(body?.mimeType || "image/jpeg").trim().toLowerCase();
     if (!base64Data) {
-      return jsonResponse({ error: "Falta la imagen en base64." }, 400);
+      return jsonResponse(req, { error: "Falta la imagen en base64." }, 400);
+    }
+    if (base64Data.length > MAX_BASE64_CHARS) {
+      return jsonResponse(
+        req,
+        { error: "La imagen supera el tamaño máximo permitido (6 MB)." },
+        413,
+      );
+    }
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+      return jsonResponse(
+        req,
+        { error: "Formato de imagen no permitido. Usa JPG, PNG o WEBP." },
+        400,
+      );
     }
 
     if (mode === "receipt") {
@@ -287,9 +395,17 @@ Deno.serve(async (req: Request) => {
         RECEIPT_SCHEMA,
       );
       if (!result.ok) {
-        return jsonResponse({ error: result.error }, result.status);
+        return jsonResponse(req, { error: result.error }, result.status);
       }
-      return jsonResponse({ ok: true, model: result.model, data: JSON.parse(result.text) });
+      const parsed = safeParseGeminiJson(result.text);
+      if (!parsed) {
+        return jsonResponse(
+          req,
+          { error: "La IA devolvió una respuesta incompleta. Intenta nuevamente." },
+          422,
+        );
+      }
+      return jsonResponse(req, { ok: true, model: result.model, data: parsed });
     }
 
     if (mode === "transfer") {
@@ -304,14 +420,23 @@ Deno.serve(async (req: Request) => {
         TRANSFER_SCHEMA,
       );
       if (!result.ok) {
-        return jsonResponse({ error: result.error }, result.status);
+        return jsonResponse(req, { error: result.error }, result.status);
       }
-      return jsonResponse({ ok: true, model: result.model, data: JSON.parse(result.text) });
+      const parsed = safeParseGeminiJson(result.text);
+      if (!parsed) {
+        return jsonResponse(
+          req,
+          { error: "La IA devolvió una respuesta incompleta. Intenta nuevamente." },
+          422,
+        );
+      }
+      return jsonResponse(req, { ok: true, model: result.model, data: parsed });
     }
 
-    return jsonResponse({ error: "Modo no soportado." }, 400);
+    return jsonResponse(req, { error: "Modo no soportado." }, 400);
   } catch (err) {
     return jsonResponse(
+      req,
       { error: err instanceof Error ? err.message : "Error interno en analyze-receipt" },
       500,
     );

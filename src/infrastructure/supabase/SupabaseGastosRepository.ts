@@ -25,6 +25,7 @@ import type {
   StockCategory,
 } from '@/domain/types';
 import type { GastosRepository, RealtimeEvent } from '@/infrastructure/GastosRepository';
+import { clearLegacyLocalGeminiApiKey } from '@/infrastructure/ai/geminiScanner';
 import { getSupabaseClient } from './client';
 
 function createId(): string {
@@ -314,6 +315,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       // Garantizar cierre de sesión local incluso sin conexión
     }
     this.clearStoredSessionToken();
+    clearLegacyLocalGeminiApiKey();
     this.cachedProfile = null;
     this.cachedSnapshot = null;
     await this.client.auth.signOut({ scope: 'local' });

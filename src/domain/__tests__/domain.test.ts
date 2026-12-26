@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AI_MODEL, DIRECT_MODELS } from '../../infrastructure/ai/geminiScanner';
+import {
+  clearLegacyLocalGeminiApiKey,
+  DEFAULT_AI_MODEL,
+  DIRECT_MODELS,
+} from '../../infrastructure/ai/geminiScanner';
 import {
   doesGastosTableChangeRequireAuthCheck,
   tablesToGastosScopes,
@@ -433,6 +437,28 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(DEFAULT_AI_MODEL).toBe('gemini-helium');
     expect(DIRECT_MODELS[0]).toBe('gemini-helium');
     expect(DIRECT_MODELS.length).toBeGreaterThan(1);
+  });
+
+  it('limpia la clave Gemini heredada de localStorage sin fallar en Node (S-06)', () => {
+    expect(() => clearLegacyLocalGeminiApiKey()).not.toThrow();
+
+    const store = new Map<string, string>([['workdesk_gastos_gemini_key_v1', 'AIza-old']]);
+    const original = (globalThis as { localStorage?: unknown }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    try {
+      clearLegacyLocalGeminiApiKey();
+      expect(store.has('workdesk_gastos_gemini_key_v1')).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: original,
+      });
+    }
   });
 
   it('mapea tablas a scopes de sincronización parcial y detecta cambios de sesión', () => {

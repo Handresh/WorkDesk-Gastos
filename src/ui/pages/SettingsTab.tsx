@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Download, KeyRound, LogOut, RotateCcw, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, Download, LogOut, RotateCcw, Sparkles } from 'lucide-react';
 import { buildLogisticsCsv, buildProjectCsv } from '@/domain/csvExporter';
 import {
-  getLocalGeminiApiKey,
-  setLocalGeminiApiKey,
+  clearLegacyLocalGeminiApiKey,
   testAiConnection,
 } from '@/infrastructure/ai/geminiScanner';
 import { useGastos } from '@/state/GastosContext';
@@ -22,31 +21,28 @@ export const SettingsTab: React.FC = () => {
     notify,
   } = useGastos();
 
-  const [apiKey, setApiKey] = useState(() => getLocalGeminiApiKey());
   const [testing, setTesting] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    clearLegacyLocalGeminiApiKey();
+  }, []);
 
   if (!currentUser || !snapshot) return null;
-
-  const handleSaveKey = () => {
-    setLocalGeminiApiKey(apiKey);
-    notify('Clave Gemini local guardada', 'success');
-  };
 
   const handleTestAi = async () => {
     setTesting(true);
     setConnectionStatus(null);
     try {
       const res = await testAiConnection();
-      const label =
-        res.source === 'supabase'
-          ? `Conectado vía servidor Supabase (${res.model})`
-          : `Conectado vía clave local (${res.model})`;
-      setConnectionStatus(label);
+      const label = `Conectado vía servidor Supabase (${res.model})`;
+      setConnectionStatus({ ok: true, text: label });
       notify(label, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error probando conexión IA';
-      setConnectionStatus(msg);
+      setConnectionStatus({ ok: false, text: msg });
       notify(msg, 'error');
     } finally {
       setTesting(false);
@@ -80,56 +76,45 @@ export const SettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Motor IA híbrido */}
+      {/* Motor IA seguro en Supabase */}
       <div className="mac-surface space-y-3 p-4">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-[#0D9488]" />
-          <div>
-            <h3 className="text-xs font-semibold text-[#1D1D1F]">
-              Motor de Escaneo IA (Híbrido)
-            </h3>
-            <p className="text-[11px] text-[#6E6E73]">
-              {mode === 'supabase'
-                ? 'Usa automáticamente la Edge Function segura en Supabase y, si falta, tu clave local de respaldo.'
-                : 'En modo Prueba usa la Gemini API Key guardada en este navegador.'}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[#0D9488]" />
+            <div>
+              <h3 className="text-xs font-semibold text-[#1D1D1F]">
+                Motor de Escaneo IA (Supabase)
+              </h3>
+              <p className="text-[11px] text-[#6E6E73]">
+                La clave de Gemini se gestiona de forma segura en el servidor (Supabase Secrets) y
+                nunca se guarda en el navegador.
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            disabled={testing}
+            onClick={() => void handleTestAi()}
+            className="mac-btn-primary text-xs"
+          >
+            {testing ? 'Probando…' : 'Probar IA'}
+          </button>
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-[11px] font-medium text-[#48484A]">
-            Gemini API Key de respaldo (opcional en Producción)
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <div className="relative min-w-0 w-full flex-1 sm:min-w-[200px]">
-              <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8E8E93]" />
-              <input
-                type="password"
-                className="mac-input pl-8 text-xs"
-                placeholder="AIza..."
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-              />
-            </div>
-            <button type="button" onClick={handleSaveKey} className="mac-btn-secondary text-xs">
-              Guardar clave
-            </button>
-            <button
-              type="button"
-              disabled={testing}
-              onClick={() => void handleTestAi()}
-              className="mac-btn-primary text-xs"
-            >
-              {testing ? 'Probando…' : 'Probar IA'}
-            </button>
-          </div>
-          {connectionStatus && (
-            <p className="flex items-center gap-1.5 text-[11px] font-medium text-[#0F766E]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{connectionStatus}</span>
-            </p>
-          )}
-        </div>
+        {connectionStatus && (
+          <p
+            className={`flex items-center gap-1.5 text-[11px] font-medium ${
+              connectionStatus.ok ? 'text-[#0F766E]' : 'text-[#C92A22]'
+            }`}
+          >
+            {connectionStatus.ok ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{connectionStatus.text}</span>
+          </p>
+        )}
       </div>
 
       {/* Exportación Excel */}
