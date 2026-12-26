@@ -11,6 +11,7 @@ import {
 import {
   computeDocumentTotals,
   inferStockCategoryFromScannedItem,
+  recalculateUnitPriceFromSubtotal,
 } from '@/domain/receiptCalculator';
 import type { DocumentType, FieldExpenseCategory, StockCategory } from '@/domain/types';
 import { analyzeReceipt, compressImageToBase64 } from '@/infrastructure/ai/geminiScanner';
@@ -37,33 +38,49 @@ interface ClpNumberInputProps {
   value: number;
   onChangeValue: (val: number) => void;
   className?: string;
+  allowDecimals?: boolean;
 }
 
-const ClpNumberInput: React.FC<ClpNumberInputProps> = ({ value, onChangeValue, className = '' }) => {
+const ClpNumberInput: React.FC<ClpNumberInputProps> = ({
+  value,
+  onChangeValue,
+  className = '',
+  allowDecimals = false,
+}) => {
   const [focused, setFocused] = useState(false);
   const [rawText, setRawText] = useState('');
 
   useEffect(() => {
     if (!focused) {
-      setRawText(formatNumberEsCL(value, 0));
+      setRawText(formatNumberEsCL(value, allowDecimals && value % 1 !== 0 ? 2 : 0));
     }
-  }, [focused, value]);
+  }, [allowDecimals, focused, value]);
 
   return (
     <input
       type="text"
-      inputMode="numeric"
+      inputMode={allowDecimals ? 'decimal' : 'numeric'}
       className={className}
-      value={focused ? rawText : formatNumberEsCL(value, 0)}
+      value={focused ? rawText : formatNumberEsCL(value, allowDecimals && value % 1 !== 0 ? 2 : 0)}
       onFocus={() => {
         setFocused(true);
-        setRawText(value === 0 ? '' : String(roundCLP(value)));
+        setRawText(
+          value === 0
+            ? ''
+            : allowDecimals
+              ? String(value).replace('.', ',')
+              : String(roundCLP(value)),
+        );
       }}
       onChange={(e) => {
         const nextRaw = e.target.value;
         setRawText(nextRaw);
-        const parsed = parseLocalizedNumber(nextRaw, { isMoney: true });
-        onChangeValue(Number.isFinite(parsed) && parsed >= 0 ? roundCLP(parsed) : 0);
+        const parsed = parseLocalizedNumber(nextRaw, { isMoney: !allowDecimals });
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          onChangeValue(allowDecimals ? Number(parsed.toFixed(2)) : roundCLP(parsed));
+        } else {
+          onChangeValue(0);
+        }
       }}
       onBlur={() => {
         setFocused(false);
@@ -121,7 +138,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
       setPreviewUrl(compressed.previewUrl);
       const result = await analyzeReceipt(compressed.base64Data, compressed.mimeType);
       setDocType(result.tipoDocumento);
-      setVendor(result.comercio || result.numeroBoleta || '');
+      setVendor(result.comercio || '');
       setDocRef(result.numeroBoleta || '');
       setDate(result.fecha || getTodayISO());
       setGlobalDiscount(result.descuentoGlobal > 0 ? String(result.descuentoGlobal) : '0');
@@ -157,9 +174,18 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
           patch.valorUnitario !== undefined ||
           patch.descuento !== undefined
         ) {
-          next.subtotal = Math.max(
-            0,
-            roundCLP(next.cantidad * next.valorUnitario * (1 - next.descuento / 100)),
+          next.subtotal =
+            next.cantidad > 0
+              ? Math.max(
+                  0,
+                  roundCLP(next.cantidad * next.valorUnitario * (1 - next.descuento / 100)),
+                )
+              : 0;
+        } else if (patch.subtotal !== undefined) {
+          next.valorUnitario = recalculateUnitPriceFromSubtotal(
+            next.subtotal,
+            next.cantidad,
+            next.descuento,
           );
         }
         return next;
@@ -177,9 +203,14 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
       notify('Selecciona un proyecto primero.', 'error');
       return;
     }
-    const validLines = computed.items.filter((it) => it.nombre.trim().length > 0 && it.total >= 0);
-    if (validLines.length === 0) {
-      notify('Agrega o escanea al menos un ítem válido.', 'error');
+    const validEntries = computed.items
+      .map((item, idx) => ({ item, draft: lines[idx] }))
+      .filter(({ item }) => item.nombre.trim().length > 0 && item.cantidad > 0 && item.total > 0);
+    if (validEntries.length === 0) {
+      notify(
+        'Agrega al menos un ítem con descripción, cantidad mayor a 0 y monto mayor a $0.',
+        'error',
+      );
       return;
     }
 
@@ -187,34 +218,30 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
     try {
       const receiptPath = previewUrl ? await uploadReceiptImage(previewUrl, 'exp') : '';
       if (isLogisticsMode) {
-        const draftValidLines = lines.filter((l) => l.nombre.trim().length > 0);
         await addLogisticsPurchases(
-          validLines.map((it, idx) => {
-            const draft = draftValidLines[idx];
-            return {
-              stockItemId: draft?.stockItemId || null,
-              category:
-                draft?.stockCategoria ??
-                inferStockCategoryFromScannedItem(it.categoria, it.nombre),
-              description: it.nombre.trim(),
-              amount: it.total,
-              date,
-              documentRef: docRef,
-              documentType: docType,
-              vendor,
-              quantity: it.cantidad,
-              unit: it.unidad,
-              unitPrice: it.valorUnitario,
-              discountPercent: it.descuento,
-              netAmount: it.neto,
-              taxAmount: it.iva,
-              receiptPath,
-            };
-          }),
+          validEntries.map(({ item: it, draft }) => ({
+            stockItemId: draft?.stockItemId || null,
+            category:
+              draft?.stockCategoria ??
+              inferStockCategoryFromScannedItem(it.categoria, it.nombre),
+            description: it.nombre.trim(),
+            amount: it.total,
+            date,
+            documentRef: docRef,
+            documentType: docType,
+            vendor,
+            quantity: it.cantidad,
+            unit: it.unidad,
+            unitPrice: it.valorUnitario,
+            discountPercent: it.descuento,
+            netAmount: it.neto,
+            taxAmount: it.iva,
+            receiptPath,
+          })),
         );
       } else if (activeProject) {
         await addExpenses(
-          validLines.map((it) => ({
+          validEntries.map(({ item: it }) => ({
             projectId: activeProject.id,
             category: it.categoria,
             description: it.nombre.trim(),
@@ -441,7 +468,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
             </p>
           </div>
 
-          {/* Fecha de compra y Comercio / Folio */}
+          {/* Fecha de compra y N° Boleta / Folio */}
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-bold text-[#1D1D1F]">
@@ -456,7 +483,23 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
             </div>
             <div className="min-w-0">
               <label className="mb-1.5 block text-xs font-bold text-[#1D1D1F]">
-                Comercio / Folio
+                N° Boleta / Folio
+              </label>
+              <input
+                type="text"
+                className="w-full rounded-xl border border-black/[0.08] bg-[#F2F3F5] px-3 py-2.5 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
+                placeholder="Ej: 123456"
+                value={docRef}
+                onChange={(e) => setDocRef(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {/* Comercio / Proveedor y Descuento global (%) */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <label className="mb-1.5 block text-xs font-bold text-[#1D1D1F]">
+                Comercio / Proveedor
               </label>
               <input
                 type="text"
@@ -466,23 +509,21 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
                 onChange={(e) => setVendor(e.target.value)}
               />
             </div>
-          </div>
-
-          {/* Descuento global (%) */}
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-[#1D1D1F]">
-              Descuento global (%)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={100}
-              step="0.1"
-              placeholder="0"
-              className="w-full rounded-xl border border-black/[0.08] bg-[#F2F3F5] px-3.5 py-2.5 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
-              value={globalDiscount}
-              onChange={(e) => setGlobalDiscount(e.target.value)}
-            />
+            <div className="min-w-0">
+              <label className="mb-1.5 block text-xs font-bold text-[#1D1D1F]">
+                Descuento global (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.1"
+                placeholder="0"
+                className="w-full rounded-xl border border-black/[0.08] bg-[#F2F3F5] px-3.5 py-2.5 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF] focus:bg-white"
+                value={globalDiscount}
+                onChange={(e) => setGlobalDiscount(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* Materiales detectados */}
@@ -585,6 +626,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
                       </label>
                       <ClpNumberInput
                         value={line.valorUnitario}
+                        allowDecimals={docType === 'factura'}
                         onChangeValue={(val) => updateLine(idx, { valorUnitario: val })}
                         className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm font-medium text-[#1D1D1F] outline-none transition focus:border-[#007AFF]"
                       />

@@ -23,6 +23,7 @@ import {
   calculateProjectFieldSummary,
   computeDocumentTotals,
   inferStockCategoryFromScannedItem,
+  recalculateUnitPriceFromSubtotal,
 } from '../receiptCalculator';
 import type { FieldAdvance, FieldExpense, FieldProject, LogisticsPurchase } from '../types';
 
@@ -86,6 +87,44 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(res.total).toBe(53550);
     const sumItems = res.items.reduce((acc, i) => acc + i.total, 0);
     expect(sumItems).toBe(res.total);
+  });
+
+  it('no infla cantidad 0, preserva decimales en neto unitario y sincroniza subtotal (F-08)', () => {
+    const zeroQty = computeDocumentTotals([
+      {
+        categoria: 'materiales',
+        nombre: 'Tornillo gratis',
+        cantidad: 0,
+        unidad: 'Unid',
+        valorUnitario: 500,
+        descuento: 0,
+      },
+    ]);
+    expect(zeroQty.items[0].cantidad).toBe(0);
+    expect(zeroQty.items[0].total).toBe(0);
+    expect(zeroQty.total).toBe(0);
+
+    const decimalFactura = computeDocumentTotals(
+      [
+        {
+          categoria: 'materiales',
+          nombre: 'Cable fino',
+          cantidad: 10,
+          unidad: 'ml',
+          valorUnitario: 125.5,
+          descuento: 0,
+        },
+      ],
+      { tipoDocumento: 'factura' },
+    );
+    expect(decimalFactura.neto).toBe(1255);
+    expect(decimalFactura.items[0].neto).toBe(1255);
+    expect(decimalFactura.items[0].valorUnitario).toBe(126); // redondeado para bigint en DB
+
+    expect(recalculateUnitPriceFromSubtotal(5000, 4, 0)).toBe(1250);
+    expect(recalculateUnitPriceFromSubtotal(4500, 4, 10)).toBe(1250);
+    expect(recalculateUnitPriceFromSubtotal(1000, 0, 0)).toBe(0);
+    expect(recalculateUnitPriceFromSubtotal(1000, 2, 100)).toBe(0);
   });
 
   it('calcula resumen de rendición, categorías y exporta CSV', () => {

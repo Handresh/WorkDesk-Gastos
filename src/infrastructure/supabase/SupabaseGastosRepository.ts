@@ -421,7 +421,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       this.client
         .from('finance_transactions')
         .select(
-          'id, project_id, amount, tx_date, description, payment_method, counterparty, document_ref, category, created_by, created_at',
+          'id, project_id, amount, tx_date, description, payment_method, counterparty, document_ref, receipt_path, category, created_by, created_at',
         )
         .eq('tx_type', 'ingreso')
         .not('project_id', 'is', null)
@@ -447,7 +447,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       bank: '',
       senderName: String(row.counterparty ?? ''),
       operationNumber: String(row.document_ref ?? ''),
-      receiptPath: '',
+      receiptPath: String(row.receipt_path ?? ''),
       source: 'finanzas',
       createdBy: String(row.created_by),
       createdAt: String(row.created_at ?? ''),

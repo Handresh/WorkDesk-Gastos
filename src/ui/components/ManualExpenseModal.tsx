@@ -65,7 +65,7 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
       {
         categoria: effectiveCalcCategory,
         nombre: description || 'Item',
-        cantidad: Number(quantity) || 1,
+        cantidad: Number.isFinite(Number(quantity)) && Number(quantity) > 0 ? Number(quantity) : 0,
         unidad: unit,
         valorUnitario: Number(unitPrice) || 0,
         descuento: 0,
@@ -81,8 +81,8 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
       return;
     }
     const line = computed.items[0];
-    if (!description.trim() || !line || line.total <= 0) {
-      notify('Ingresa descripción y un monto mayor a 0.', 'error');
+    if (!description.trim() || !line || line.cantidad <= 0 || line.total <= 0) {
+      notify('Ingresa descripción, cantidad mayor a 0 y monto mayor a $0.', 'error');
       return;
     }
 
@@ -314,8 +314,8 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
             <input
               required
               type="number"
-              min={1}
-              step="1"
+              min={docType === 'factura' ? 0.01 : 1}
+              step={docType === 'factura' ? '0.01' : '1'}
               placeholder="0"
               className="mac-input text-right text-xs"
               value={unitPrice}

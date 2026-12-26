@@ -53,6 +53,9 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
     };
   }, [getReceiptImageUrl, open, receiptPath]);
 
+  const isPdf =
+    /\.pdf(?:$|\?)/i.test(receiptPath) || /^data:application\/pdf/i.test(imageUrl ?? '');
+
   return (
     <Modal
       open={open}
@@ -63,23 +66,27 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
       footer={
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-              className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <span className="min-w-[44px] text-center text-xs font-medium text-[#48484A]">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-              className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
+            {!isPdf && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                  className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[44px] text-center text-xs font-medium text-[#48484A]">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+                  className="mac-btn-secondary !px-2.5 !py-1.5 text-xs"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {imageUrl && (
@@ -87,7 +94,7 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
                 href={imageUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                download="comprobante.jpg"
+                download={isPdf ? 'comprobante.pdf' : 'comprobante.jpg'}
                 className="mac-btn-secondary !px-3 !py-1.5 text-xs"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -104,7 +111,16 @@ export const ReceiptViewerModal: React.FC<ReceiptViewerModalProps> = ({
       <div className="flex min-h-[280px] items-center justify-center overflow-auto rounded-xl bg-black/5 p-3">
         {loading && <p className="text-xs text-[#6E6E73]">Cargando comprobante…</p>}
         {error && <p className="text-xs text-[#FF3B30]">{error}</p>}
-        {!loading && !error && imageUrl && (
+        {!loading && !error && imageUrl && isPdf && (
+          <iframe
+            src={imageUrl}
+            title={title}
+            sandbox="allow-scripts allow-same-origin allow-downloads"
+            referrerPolicy="no-referrer"
+            className="h-[62vh] w-full rounded-lg border border-black/10 bg-white shadow-sm"
+          />
+        )}
+        {!loading && !error && imageUrl && !isPdf && (
           <img
             src={imageUrl}
             alt={title}

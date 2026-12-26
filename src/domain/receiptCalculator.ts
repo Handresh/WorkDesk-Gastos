@@ -130,6 +130,20 @@ export interface DocumentTotalsResult {
   items: ComputedDocumentLine[];
 }
 
+export function recalculateUnitPriceFromSubtotal(
+  subtotal: number,
+  cantidad: number,
+  descuento = 0,
+): number {
+  const safeSub = Number.isFinite(subtotal) ? Math.max(0, subtotal) : 0;
+  const safeQty = Number.isFinite(cantidad) && cantidad > 0 ? cantidad : 0;
+  const safeDesc = Math.min(100, Math.max(0, Number.isFinite(descuento) ? descuento : 0));
+  const factor = 1 - safeDesc / 100;
+  const denom = safeQty * factor;
+  if (denom <= 0) return 0;
+  return Math.max(0, Number((safeSub / denom).toFixed(2)));
+}
+
 export function computeDocumentTotals(
   items: DocumentLineInput[],
   {
@@ -140,13 +154,17 @@ export function computeDocumentTotals(
   const isFactura = tipoDocumento === 'factura';
 
   const prepared = items.map((it) => {
-    const cantidad = Number.isFinite(it.cantidad) && it.cantidad > 0 ? it.cantidad : 1;
-    const valorUnitario = Math.max(0, roundCLP(it.valorUnitario || 0));
+    const cantidad = Number.isFinite(it.cantidad) && it.cantidad > 0 ? it.cantidad : 0;
+    const rawUnitPrice = Number.isFinite(it.valorUnitario) ? Math.max(0, it.valorUnitario) : 0;
+    const valorUnitario = roundCLP(rawUnitPrice);
     const descPct = Math.min(100, Math.max(0, Number((it.descuento || 0).toFixed(2))));
     const hasSubtotal = it.subtotal !== undefined && Number.isFinite(it.subtotal);
-    const subtotal = hasSubtotal
-      ? Math.max(0, roundCLP(it.subtotal!))
-      : Math.max(0, roundCLP(cantidad * valorUnitario * (1 - descPct / 100)));
+    const subtotal =
+      cantidad <= 0
+        ? 0
+        : hasSubtotal
+          ? Math.max(0, roundCLP(it.subtotal!))
+          : Math.max(0, roundCLP(cantidad * rawUnitPrice * (1 - descPct / 100)));
 
     return {
       ...it,
