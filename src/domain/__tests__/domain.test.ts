@@ -34,6 +34,28 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(formatCLP(234500)).toBe('$234.500');
   });
 
+  it('preserva decimales en cantidades y sanea guiones intermedios (F-04)', () => {
+    expect(parseLocalizedNumber('1.500', { isMoney: false })).toBe(1.5);
+    expect(parseLocalizedNumber('0.250', { isMoney: false })).toBe(0.25);
+    expect(parseLocalizedNumber('12.345', { isMoney: false })).toBe(12.345);
+    expect(parseLocalizedNumber('1,500', { isMoney: false })).toBe(1.5);
+    expect(parseLocalizedNumber('1.250,50', { isMoney: false })).toBe(1250.5);
+    expect(parseLocalizedNumber('1.200.000', { isMoney: false })).toBe(1200000);
+    expect(parseLocalizedNumber('.5', { isMoney: false })).toBe(0.5);
+
+    expect(parseLocalizedNumber('$15.990', { isMoney: true })).toBe(15990);
+    expect(parseLocalizedNumber('2.727', { isMoney: true })).toBe(2727);
+    expect(parseLocalizedNumber('1.200.000', { isMoney: true })).toBe(1200000);
+    expect(parseLocalizedNumber('1250.50', { isMoney: true })).toBe(1250.5);
+
+    expect(parseLocalizedNumber('Unid - 15.000', { isMoney: true })).toBe(15000);
+    expect(parseLocalizedNumber('15.000 - CLP', { isMoney: true })).toBe(15000);
+    expect(parseLocalizedNumber('-$15.990', { isMoney: true })).toBe(-15990);
+    expect(parseLocalizedNumber('- $15.990', { isMoney: true })).toBe(-15990);
+    expect(parseLocalizedNumber('-1.500', { isMoney: false })).toBe(-1.5);
+    expect(Number.isNaN(parseLocalizedNumber('sin numero', { isMoney: true }))).toBe(true);
+  });
+
   it('calcula facturas con descuento global e IVA 19% cuadrando al peso', () => {
     const res = computeDocumentTotals(
       [

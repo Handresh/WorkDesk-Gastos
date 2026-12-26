@@ -66,7 +66,15 @@ export function parseLocalizedNumber(
   }
   if (raw === null || raw === undefined) return NaN;
 
-  let cleaned = String(raw).trim().replace(/[^\d.,-]/g, '');
+  const str = String(raw).trim();
+  if (!str) return NaN;
+
+  // Solo aceptar signo negativo cuando está al inicio (con o sin símbolo $)
+  const isNegative = /^\s*(?:-\s*\$?|\$\s*-)\s*(?:\d|[.,]\d)/.test(str);
+  const tokenMatch = str.match(/(?:\d[\d.,]*|[.,]\d+)/);
+  if (!tokenMatch) return NaN;
+
+  let cleaned = tokenMatch[0].replace(/[.,]+$/, '');
   if (!cleaned || !/\d/.test(cleaned)) return NaN;
 
   const hasDot = cleaned.includes('.');
@@ -80,7 +88,7 @@ export function parseLocalizedNumber(
     }
   } else if (hasComma) {
     const commaCount = (cleaned.match(/,/g) || []).length;
-    if (isMoney && /^-?\d{1,3}(,\d{3})+$/.test(cleaned)) {
+    if (isMoney && /^\d{1,3}(,\d{3})+$/.test(cleaned)) {
       cleaned = cleaned.replace(/,/g, '');
     } else if (commaCount > 1) {
       cleaned = cleaned.replace(/,/g, '');
@@ -89,17 +97,14 @@ export function parseLocalizedNumber(
     }
   } else if (hasDot) {
     const dotCount = (cleaned.match(/\./g) || []).length;
-    if (
-      /^-?\d{1,3}(\.\d{3})+$/.test(cleaned) ||
-      dotCount > 1 ||
-      (isMoney && /\.\d{3}$/.test(cleaned))
-    ) {
+    if (dotCount > 1 || (isMoney && /^\d+\.\d{3}$/.test(cleaned))) {
       cleaned = cleaned.replace(/\./g, '');
     }
   }
 
   const num = Number(cleaned);
-  return Number.isFinite(num) ? num : NaN;
+  if (!Number.isFinite(num)) return NaN;
+  return isNegative && num !== 0 ? -num : num;
 }
 
 export function formatNumberEsCL(val: number, maxDecimals = 2, minDecimals = 0): string {
