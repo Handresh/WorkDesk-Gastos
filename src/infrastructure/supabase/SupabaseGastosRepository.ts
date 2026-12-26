@@ -929,6 +929,7 @@ export class SupabaseGastosRepository implements GastosRepository {
   subscribe(listener: (event: RealtimeEvent) => void): () => void {
     const tables = [
       'projects',
+      'project_assignments',
       'project_expenses',
       'project_advances',
       'finance_transactions',

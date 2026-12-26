@@ -10,6 +10,7 @@ export const TABLE_TO_GASTOS_SCOPE: Record<string, GastosSyncScope> = {
   profiles: 'profiles',
   user_active_sessions: 'profiles',
   projects: 'projects',
+  project_assignments: 'projects',
   materials: 'materials',
   project_expenses: 'expenses',
   project_advances: 'advances',
@@ -21,6 +22,12 @@ export const TABLE_TO_GASTOS_SCOPE: Record<string, GastosSyncScope> = {
 export function tablesToGastosScopes(tables: Iterable<string>): GastosSyncScope[] {
   const scopes = new Set<GastosSyncScope>();
   for (const table of tables) {
+    if (table === 'project_assignments') {
+      scopes.add('projects');
+      scopes.add('expenses');
+      scopes.add('advances');
+      continue;
+    }
     const scope = TABLE_TO_GASTOS_SCOPE[table];
     if (scope) {
       scopes.add(scope);

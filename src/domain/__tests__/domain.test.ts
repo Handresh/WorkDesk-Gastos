@@ -634,4 +634,17 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
 
     expect(isSessionConflictMessage(SESSION_EXPIRED_MESSAGE)).toBe(true);
   });
+
+  it('mapea project_assignments a projects, expenses y advances sin duplicados (M-10)', () => {
+    expect(tablesToGastosScopes(['project_assignments'])).toEqual([
+      'projects',
+      'expenses',
+      'advances',
+    ]);
+    expect(tablesToGastosScopes(['projects', 'project_assignments'])).toEqual([
+      'projects',
+      'expenses',
+      'advances',
+    ]);
+  });
 });
