@@ -17,8 +17,12 @@ import {
 } from '../currency';
 import {
   formatActiveSessionConflictMessage,
+  isRemoteSessionExpired,
   isSessionConflictMessage,
+  isSessionInactiveExpired,
   parseDeviceLabel,
+  SESSION_EXPIRED_MESSAGE,
+  SESSION_INACTIVITY_TIMEOUT_MS,
   SESSION_REVOKED_MESSAGE,
 } from '../sessionHelpers';
 import { buildLogisticsCsv, buildProjectCsv } from '../csvExporter';
@@ -612,5 +616,22 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(logCsv).toContain(`'=CMD|calc`);
     expect(logCsv).toContain(`'+123`);
     expect(logCsv).toContain(`'@Evil`);
+  });
+
+  it('expira automáticamente sesiones tras 10 horas de inactividad (M-09)', () => {
+    expect(SESSION_INACTIVITY_TIMEOUT_MS).toBe(10 * 60 * 60 * 1000);
+    const now = Date.parse('2026-12-26T18:00:00Z');
+    const nineHours59 = now - (10 * 60 * 60 * 1000 - 60_000);
+    const tenHours = now - 10 * 60 * 60 * 1000;
+
+    expect(isSessionInactiveExpired(nineHours59, now)).toBe(false);
+    expect(isSessionInactiveExpired(tenHours, now)).toBe(true);
+    expect(isSessionInactiveExpired(null, now)).toBe(false);
+
+    expect(isRemoteSessionExpired(new Date(nineHours59).toISOString(), now)).toBe(false);
+    expect(isRemoteSessionExpired(new Date(tenHours).toISOString(), now)).toBe(true);
+    expect(isRemoteSessionExpired('', now)).toBe(false);
+
+    expect(isSessionConflictMessage(SESSION_EXPIRED_MESSAGE)).toBe(true);
   });
 });

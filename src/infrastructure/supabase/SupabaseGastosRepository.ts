@@ -8,7 +8,10 @@ import {
 import {
   formatActiveSessionConflictMessage,
   getCurrentDeviceLabel,
+  isSessionInactiveExpired,
+  SESSION_EXPIRED_MESSAGE,
   SESSION_REVOKED_MESSAGE,
+  SESSION_TOUCH_INTERVAL_MS,
 } from '@/domain/sessionHelpers';
 import type {
   AppEnvironment,
@@ -55,8 +58,12 @@ export class SupabaseGastosRepository implements GastosRepository {
   private readonly appName = 'workdesk_gastos' as const;
   private readonly deviceIdKey: string;
   private readonly sessionTokenKey: string;
+  private readonly lastActivityKey: string;
   private readonly authNoticeKey: string;
   private pendingAuthNotice: string | null = null;
+  private lastLocalWriteAtMs = 0;
+  private lastServerTouchAtMs = 0;
+  private lastServerCheckAtMs = 0;
   private cachedProfile: Profile | null = null;
   private cachedSnapshot: FieldSnapshot | null = null;
 
@@ -64,6 +71,7 @@ export class SupabaseGastosRepository implements GastosRepository {
     this.environment = environment;
     this.deviceIdKey = `workdesk_gastos_${environment}_device_id_v1`;
     this.sessionTokenKey = `workdesk_gastos_${environment}_session_token_v1`;
+    this.lastActivityKey = `workdesk_gastos_${environment}_last_activity_v1`;
     this.authNoticeKey = `workdesk_gastos_${environment}_auth_notice_v1`;
   }
 
@@ -96,6 +104,106 @@ export class SupabaseGastosRepository implements GastosRepository {
   private clearStoredSessionToken(): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.removeItem(this.sessionTokenKey);
+  }
+
+  private getStoredLastActivityAt(): number | null {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(this.lastActivityKey);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+
+  private setStoredLastActivityAt(ts: number): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(this.lastActivityKey, String(ts));
+  }
+
+  private clearStoredLastActivityAt(): void {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(this.lastActivityKey);
+  }
+
+  recordUserActivity(): void {
+    const token = this.getStoredSessionToken();
+    if (!token) return;
+    const now = Date.now();
+    if (now - this.lastLocalWriteAtMs >= 30_000) {
+      this.setStoredLastActivityAt(now);
+      this.lastLocalWriteAtMs = now;
+    }
+    if (now - this.lastServerTouchAtMs >= SESSION_TOUCH_INTERVAL_MS) {
+      this.lastServerTouchAtMs = now;
+      this.lastServerCheckAtMs = now;
+      void this.client.rpc('verify_active_session', {
+        p_app_name: this.appName,
+        p_device_id: this.getOrCreateDeviceId(),
+        p_session_token: token,
+        p_touch: true,
+      });
+    }
+  }
+
+  async checkSessionInactivity(): Promise<boolean> {
+    const token = this.getStoredSessionToken();
+    if (!token) return true;
+
+    const deviceId = this.getOrCreateDeviceId();
+    const lastActivity = this.getStoredLastActivityAt();
+    if (isSessionInactiveExpired(lastActivity)) {
+      try {
+        await this.client.rpc('release_active_session', {
+          p_app_name: this.appName,
+          p_device_id: deviceId,
+        });
+      } catch {
+        // Ignorar errores de red al expirar localmente
+      }
+      this.clearStoredSessionToken();
+      this.clearStoredLastActivityAt();
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice(SESSION_EXPIRED_MESSAGE);
+      return false;
+    }
+
+    const now = Date.now();
+    if (now - this.lastServerCheckAtMs < SESSION_TOUCH_INTERVAL_MS) {
+      return true;
+    }
+    this.lastServerCheckAtMs = now;
+
+    const verifyRes = await this.client.rpc('verify_active_session', {
+      p_app_name: this.appName,
+      p_device_id: deviceId,
+      p_session_token: token,
+      p_touch: false,
+    });
+    if (verifyRes.error) {
+      return true;
+    }
+    const result = verifyRes.data as {
+      valid?: boolean;
+      reason?: string;
+      device_label?: string;
+    } | null;
+    if (result && result.valid === false) {
+      this.clearStoredSessionToken();
+      this.clearStoredLastActivityAt();
+      this.cachedProfile = null;
+      this.cachedSnapshot = null;
+      await this.client.auth.signOut({ scope: 'local' });
+      this.setAuthNotice(
+        result.reason === 'expired'
+          ? SESSION_EXPIRED_MESSAGE
+          : result.reason === 'replaced'
+            ? formatActiveSessionConflictMessage(result.device_label)
+            : SESSION_REVOKED_MESSAGE,
+      );
+      return false;
+    }
+    return true;
   }
 
   private setAuthNotice(message: string | null): void {
@@ -149,12 +257,36 @@ export class SupabaseGastosRepository implements GastosRepository {
     const storedToken = this.getStoredSessionToken();
 
     if (storedToken) {
+      const storedLastActivity = this.getStoredLastActivityAt();
+      if (isSessionInactiveExpired(storedLastActivity)) {
+        try {
+          await this.client.rpc('release_active_session', {
+            p_app_name: this.appName,
+            p_device_id: deviceId,
+          });
+        } catch {
+          // Ignorar error de red al liberar sesión expirada
+        }
+        this.clearStoredSessionToken();
+        this.clearStoredLastActivityAt();
+        this.cachedProfile = null;
+        this.cachedSnapshot = null;
+        await this.client.auth.signOut({ scope: 'local' });
+        this.setAuthNotice(SESSION_EXPIRED_MESSAGE);
+        return null;
+      }
+
+      const shouldTouch =
+        storedLastActivity === null ||
+        Date.now() - storedLastActivity < SESSION_TOUCH_INTERVAL_MS * 2;
+
       const [profile, verifyRes] = await Promise.all([
         this.fetchProfileById(userId),
         this.client.rpc('verify_active_session', {
           p_app_name: this.appName,
           p_device_id: deviceId,
           p_session_token: storedToken,
+          p_touch: shouldTouch,
         }),
       ]);
 
@@ -174,6 +306,7 @@ export class SupabaseGastosRepository implements GastosRepository {
           // Ignorar error de red al liberar sesión de cuenta desactivada
         }
         this.clearStoredSessionToken();
+        this.clearStoredLastActivityAt();
         this.cachedProfile = null;
         this.cachedSnapshot = null;
         await this.client.auth.signOut({ scope: 'local' });
@@ -193,15 +326,28 @@ export class SupabaseGastosRepository implements GastosRepository {
       } | null;
       if (result && result.valid === false) {
         this.clearStoredSessionToken();
+        this.clearStoredLastActivityAt();
         this.cachedProfile = null;
         this.cachedSnapshot = null;
         await this.client.auth.signOut({ scope: 'local' });
         this.setAuthNotice(
-          result.reason === 'replaced'
-            ? formatActiveSessionConflictMessage(result.device_label)
-            : SESSION_REVOKED_MESSAGE,
+          result.reason === 'expired'
+            ? SESSION_EXPIRED_MESSAGE
+            : result.reason === 'replaced'
+              ? formatActiveSessionConflictMessage(result.device_label)
+              : SESSION_REVOKED_MESSAGE,
         );
         return null;
+      }
+
+      const now = Date.now();
+      this.lastServerCheckAtMs = now;
+      if (storedLastActivity === null) {
+        this.setStoredLastActivityAt(now);
+        this.lastLocalWriteAtMs = now;
+      }
+      if (shouldTouch) {
+        this.lastServerTouchAtMs = now;
       }
 
       this.cachedProfile = profile;
@@ -252,7 +398,12 @@ export class SupabaseGastosRepository implements GastosRepository {
       return null;
     }
     if (result && result.allowed === true) {
+      const now = Date.now();
       this.setStoredSessionToken(newToken);
+      this.setStoredLastActivityAt(now);
+      this.lastLocalWriteAtMs = now;
+      this.lastServerTouchAtMs = now;
+      this.lastServerCheckAtMs = now;
     }
 
     this.cachedProfile = profile;
@@ -297,11 +448,17 @@ export class SupabaseGastosRepository implements GastosRepository {
     const claimResult = claimData as { allowed?: boolean; device_label?: string } | null;
     if (!claimResult?.allowed) {
       this.clearStoredSessionToken();
+      this.clearStoredLastActivityAt();
       await this.client.auth.signOut({ scope: 'local' });
       throw new Error(formatActiveSessionConflictMessage(claimResult?.device_label));
     }
 
+    const now = Date.now();
     this.setStoredSessionToken(sessionToken);
+    this.setStoredLastActivityAt(now);
+    this.lastLocalWriteAtMs = now;
+    this.lastServerTouchAtMs = now;
+    this.lastServerCheckAtMs = now;
     this.setAuthNotice(null);
     this.cachedProfile = profile;
     return profile;
@@ -317,6 +474,7 @@ export class SupabaseGastosRepository implements GastosRepository {
       // Garantizar cierre de sesión local incluso sin conexión
     }
     this.clearStoredSessionToken();
+    this.clearStoredLastActivityAt();
     clearLegacyLocalGeminiApiKey();
     this.cachedProfile = null;
     this.cachedSnapshot = null;
