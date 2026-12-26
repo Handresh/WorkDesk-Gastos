@@ -67,7 +67,9 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const repo = useMemo(() => getGastosRepository(), []);
 
   const [loading, setLoading] = useState(true);
-  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('live');
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'live',
+  );
   const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [snapshot, setSnapshot] = useState<FieldSnapshot | null>(null);
   const [activeProjectId, setActiveProjectIdState] = useState<string>(() =>
@@ -222,6 +224,9 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await syncForUser(user);
       } catch (err) {
         if (active) {
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            setRealtimeStatus('offline');
+          }
           notify(err instanceof Error ? err.message : 'Error cargando la app', 'error');
         }
       } finally {
@@ -248,20 +253,29 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setRealtimeStatus('offline');
+          return;
+        }
         void refreshData(true);
       }
     };
     const handleOnline = () => {
       void refreshData(true);
     };
+    const handleOffline = () => {
+      setRealtimeStatus('offline');
+    };
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     return () => {
       unsubscribe();
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, [currentUserId, refreshData, repo]);
 
@@ -292,7 +306,9 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setRealtimeStatus('live');
         if (successMessage) notify(successMessage, 'success');
       } catch (err) {
-        setRealtimeStatus('live');
+        setRealtimeStatus(
+          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'live',
+        );
         notify(err instanceof Error ? err.message : 'No se pudo completar la acción.', 'error');
         throw err;
       }

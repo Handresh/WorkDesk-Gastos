@@ -1,7 +1,31 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
-import { LOGISTICS_TARGET_ID } from '@/domain/types';
+import { LOGISTICS_TARGET_ID, type RealtimeStatus } from '@/domain/types';
 import { useGastos } from '@/state/GastosContext';
+
+const REALTIME_STATUS_UI: Record<
+  RealtimeStatus,
+  { badgeClass: string; dotClass: string; label: string; title: string }
+> = {
+  live: {
+    badgeClass: 'border-[#34C759]/30 bg-[#34C759]/10 text-[#1E7E34]',
+    dotClass: 'animate-pulse bg-[#34C759]',
+    label: 'En vivo',
+    title: 'Sincronización en tiempo real activa',
+  },
+  syncing: {
+    badgeClass: 'border-[#FF9500]/30 bg-[#FF9500]/10 text-[#B25E00]',
+    dotClass: 'animate-ping bg-[#FF9500]',
+    label: 'Sincronizando',
+    title: 'Sincronizando cambios con el servidor',
+  },
+  offline: {
+    badgeClass: 'border-[#FF3B30]/30 bg-[#FF3B30]/10 text-[#C92A2A]',
+    dotClass: 'bg-[#FF3B30]',
+    label: 'Sin conexión',
+    title: 'Sin conexión a internet o error al sincronizar',
+  },
+};
 
 export const AppHeader: React.FC = () => {
   const {
@@ -16,6 +40,8 @@ export const AppHeader: React.FC = () => {
 
   if (!currentUser || !snapshot) return null;
 
+  const statusUi = REALTIME_STATUS_UI[realtimeStatus];
+
   return (
     <header className="sticky top-0 z-30 w-full border-b border-black/[0.06] bg-[#F5F5F7]/90 px-4 pt-3 pb-3 backdrop-blur-lg sm:px-6">
       <div className="mx-auto min-w-0 max-w-2xl space-y-2">
@@ -29,15 +55,12 @@ export const AppHeader: React.FC = () => {
                 PRUEBA
               </span>
             )}
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#34C759]/30 bg-[#34C759]/10 px-2 py-0.5 text-[10px] font-medium text-[#1E7E34]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  realtimeStatus === 'syncing'
-                    ? 'animate-ping bg-[#FF9500]'
-                    : 'animate-pulse bg-[#34C759]'
-                }`}
-              />
-              {realtimeStatus === 'syncing' ? 'Sincronizando' : 'En vivo'}
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusUi.badgeClass}`}
+              title={statusUi.title}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${statusUi.dotClass}`} />
+              {statusUi.label}
             </span>
           </div>
         </div>
