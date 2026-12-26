@@ -15,11 +15,13 @@ export default defineConfig(({ command, mode }) => {
     command === 'build' ? (isDemo ? '/WorkDesk-Gastos/demo/' : '/WorkDesk-Gastos/') : '/';
   const basePath = normalizeBasePath(process.env.VITE_BASE_PATH || defaultBase);
   const buildId = process.env.VITE_BUILD_ID || new Date().toISOString();
+  const cacheId = isDemo ? 'workdesk-gastos-demo' : 'workdesk-gastos-prod';
 
   return {
     base: basePath,
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_CACHE_ID__: JSON.stringify(cacheId),
     },
     plugins: [
       react(),
@@ -65,6 +67,7 @@ export default defineConfig(({ command, mode }) => {
           ],
         },
         workbox: {
+          cacheId,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           globIgnores: ['**/version.json'],
