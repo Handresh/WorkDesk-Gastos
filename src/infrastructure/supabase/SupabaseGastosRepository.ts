@@ -334,22 +334,30 @@ export class SupabaseGastosRepository implements GastosRepository {
   }
 
   private async fetchProjectsSlice(isAdmin: boolean): Promise<Pick<FieldSnapshot, 'projects'>> {
-    const projectsRes = await this.client
-      .from('projects')
-      .select(
-        'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
-      )
-      .order('updated_at', { ascending: false });
+    const projectsRes = isAdmin
+      ? await this.client
+          .from('projects')
+          .select(
+            'id, project_number, title, address, status, est_materiales, est_maquinarias_herramientas',
+          )
+          .order('updated_at', { ascending: false })
+      : await this.client
+          .from('projects')
+          .select('id, project_number, title, address, status')
+          .order('updated_at', { ascending: false });
     if (projectsRes.error) throw new Error(projectsRes.error.message);
-    const projects: FieldProject[] = (projectsRes.data ?? []).map((row) => ({
-      id: String(row.id),
-      projectNumber: String(row.project_number ?? ''),
-      title: String(row.title ?? ''),
-      address: String(row.address ?? ''),
-      status: String(row.status ?? 'pendiente'),
-      estMateriales: isAdmin ? Number(row.est_materiales ?? 0) : null,
-      estMaquinarias: isAdmin ? Number(row.est_maquinarias_herramientas ?? 0) : null,
-    }));
+    const projects: FieldProject[] = (projectsRes.data ?? []).map((row) => {
+      const r = row as Record<string, unknown>;
+      return {
+        id: String(r.id),
+        projectNumber: String(r.project_number ?? ''),
+        title: String(r.title ?? ''),
+        address: String(r.address ?? ''),
+        status: String(r.status ?? 'pendiente'),
+        estMateriales: isAdmin ? Number(r.est_materiales ?? 0) : null,
+        estMaquinarias: isAdmin ? Number(r.est_maquinarias_herramientas ?? 0) : null,
+      };
+    });
     return { projects };
   }
 
@@ -414,7 +422,7 @@ export class SupabaseGastosRepository implements GastosRepository {
         )
         .eq('tx_type', 'ingreso')
         .not('project_id', 'is', null)
-        .neq('category', 'aporte_capital')
+        .in('category', ['abono_proyecto', 'anticipo'])
         .order('tx_date', { ascending: false })
         .order('created_at', { ascending: false }),
     ]);
