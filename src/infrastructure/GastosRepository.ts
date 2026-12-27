@@ -24,7 +24,7 @@ export interface GastosRepository {
   signIn(email: string, password: string): Promise<Profile>;
   signOut(): Promise<void>;
   consumeAuthNotice?(): string | null;
-  recordUserActivity?(): void;
+  recordUserActivity?(onSessionInvalid?: () => void): void;
   checkSessionInactivity?(): Promise<boolean>;
   switchDemoUser?(userId: string): Promise<Profile>;
   resetDemoData?(): Promise<FieldSnapshot>;
