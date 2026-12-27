@@ -39,7 +39,7 @@ export interface GastosRepository {
   addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]>;
   deleteLogisticsPurchase(purchaseId: string): Promise<void>;
 
-  uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string>;
+  uploadReceiptImage(dataUrl: string, prefix?: 'exp'): Promise<string>;
   getReceiptImageUrl(receiptPath: string): Promise<string | null>;
 
   subscribe(listener: (event: RealtimeEvent) => void): () => void;

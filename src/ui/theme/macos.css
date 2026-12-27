@@ -6,13 +6,6 @@
     border-radius: 14px;
   }
 
-  .mac-topbar {
-    background-color: rgba(255, 255, 255, 0.82);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border-bottom: 1px solid rgba(0, 0, 0, 0.07);
-  }
-
   .mac-input {
     width: 100%;
     border-radius: 10px;

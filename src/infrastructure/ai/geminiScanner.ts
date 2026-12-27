@@ -1,5 +1,5 @@
 import { parseLocalizedNumber } from '@/domain/currency';
-import type { ScannedReceipt, ScannedReceiptItem, ScannedTransfer } from '@/domain/types';
+import type { ScannedReceipt, ScannedReceiptItem } from '@/domain/types';
 import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from '@/infrastructure/supabase/client';
 
@@ -73,7 +73,7 @@ export function compressImageToBase64(
 }
 
 async function invokeEdgeAi(
-  mode: 'ping' | 'receipt' | 'transfer',
+  mode: 'ping' | 'receipt',
   payload?: { base64Data?: string; mimeType?: string },
 ): Promise<{ raw: unknown; source: 'supabase'; model: string }> {
   const { mode: dataMode } = getAppConfig();
@@ -187,35 +187,6 @@ export async function analyzeReceipt(
 ): Promise<ScannedReceipt> {
   const { raw } = await invokeEdgeAi('receipt', { base64Data, mimeType });
   return normalizeScannedReceipt((raw ?? {}) as Record<string, unknown>);
-}
-
-export async function analyzeTransfer(
-  base64Data: string,
-  mimeType = 'image/jpeg',
-): Promise<ScannedTransfer> {
-  const { raw } = await invokeEdgeAi('transfer', { base64Data, mimeType });
-  const parsed = (raw ?? {}) as Record<string, unknown>;
-
-  const monto = parseLocalizedNumber(parsed.monto, { isMoney: true });
-  if (!Number.isFinite(monto) || monto <= 0) {
-    throw new Error(
-      'No se pudo detectar el monto transferido. Intenta con otra imagen o ingrésalo manual.',
-    );
-  }
-
-  const validDate =
-    typeof parsed.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.fecha)
-      ? parsed.fecha
-      : null;
-
-  return {
-    monto,
-    fecha: validDate,
-    banco: typeof parsed.banco === 'string' ? parsed.banco.trim() : '',
-    remitente: typeof parsed.remitente === 'string' ? parsed.remitente.trim() : '',
-    numeroOperacion:
-      typeof parsed.numeroOperacion === 'string' ? parsed.numeroOperacion.trim() : '',
-  };
 }
 
 export async function testAiConnection(): Promise<{ source: 'supabase'; model: string }> {

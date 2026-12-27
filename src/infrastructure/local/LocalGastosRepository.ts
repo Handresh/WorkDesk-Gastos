@@ -266,7 +266,7 @@ export class LocalGastosRepository implements GastosRepository {
     );
   }
 
-  async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
+  async uploadReceiptImage(dataUrl: string, prefix: 'exp' = 'exp'): Promise<string> {
     if (!dataUrl) return '';
     const id = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     return saveLocalReceiptImage(id, dataUrl);

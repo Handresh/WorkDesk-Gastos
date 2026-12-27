@@ -164,35 +164,6 @@ const RECEIPT_SCHEMA = {
   required: ["tipoDocumento", "comercio", "numeroBoleta", "descuentoGlobal", "items"],
 };
 
-const TRANSFER_SCHEMA = {
-  type: "OBJECT",
-  properties: {
-    monto: {
-      type: "STRING",
-      description:
-        'Monto transferido en CLP como texto (ej. "150000"). El punto separa miles, NO decimales.',
-    },
-    fecha: {
-      type: "STRING",
-      nullable: true,
-      description: "Fecha de transferencia YYYY-MM-DD si aparece, o null.",
-    },
-    banco: {
-      type: "STRING",
-      description: "Nombre del banco o plataforma, o cadena vacía.",
-    },
-    remitente: {
-      type: "STRING",
-      description: "Nombre de quien transfiere si aparece, o cadena vacía.",
-    },
-    numeroOperacion: {
-      type: "STRING",
-      description: "Número de operación o comprobante si aparece, o cadena vacía.",
-    },
-  },
-  required: ["monto", "banco", "remitente", "numeroOperacion"],
-};
-
 function jsonResponse(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -393,31 +364,6 @@ Deno.serve(async (req: Request) => {
         apiKey,
         [{ text: prompt }, { inlineData: { mimeType, data: base64Data } }],
         RECEIPT_SCHEMA,
-      );
-      if (!result.ok) {
-        return jsonResponse(req, { error: result.error }, result.status);
-      }
-      const parsed = safeParseGeminiJson(result.text);
-      if (!parsed) {
-        return jsonResponse(
-          req,
-          { error: "La IA devolvió una respuesta incompleta. Intenta nuevamente." },
-          422,
-        );
-      }
-      return jsonResponse(req, { ok: true, model: result.model, data: parsed });
-    }
-
-    if (mode === "transfer") {
-      const prompt = [
-        "Analiza este comprobante de transferencia bancaria o pago electrónico en Chile (CLP).",
-        "Extrae monto en CLP (el punto separa miles, nunca decimales), fecha (YYYY-MM-DD), banco, remitente y número de operación.",
-      ].join("\n");
-
-      const result = await callGemini(
-        apiKey,
-        [{ text: prompt }, { inlineData: { mimeType, data: base64Data } }],
-        TRANSFER_SCHEMA,
       );
       if (!result.ok) {
         return jsonResponse(req, { error: result.error }, result.status);

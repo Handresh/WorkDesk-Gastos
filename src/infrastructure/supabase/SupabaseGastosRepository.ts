@@ -481,20 +481,6 @@ export class SupabaseGastosRepository implements GastosRepository {
     await this.client.auth.signOut({ scope: 'local' });
   }
 
-  private async fetchProfilesSlice(): Promise<Pick<FieldSnapshot, 'profiles'>> {
-    const profilesRes = await this.client.from('profiles').select('*').order('full_name');
-    if (profilesRes.error) throw new Error(profilesRes.error.message);
-    const profiles: Profile[] = (profilesRes.data ?? []).map((row) => ({
-      id: String(row.id),
-      fullName: String(row.full_name ?? ''),
-      email: String(row.email ?? ''),
-      role: row.role === 'admin' ? 'admin' : 'employee',
-      jobTitle: String(row.job_title ?? ''),
-      active: Boolean(row.active ?? true),
-    }));
-    return { profiles };
-  }
-
   private async fetchProjectsSlice(isAdmin: boolean): Promise<Pick<FieldSnapshot, 'projects'>> {
     const projectsRes = isAdmin
       ? await this.client
@@ -698,7 +684,7 @@ export class SupabaseGastosRepository implements GastosRepository {
   ): Promise<Partial<FieldSnapshot>> {
     switch (scope) {
       case 'profiles':
-        return this.fetchProfilesSlice();
+        return Promise.resolve({ profiles: [] });
       case 'projects':
         return this.fetchProjectsSlice(isAdmin);
       case 'materials':
@@ -717,14 +703,12 @@ export class SupabaseGastosRepository implements GastosRepository {
     const isAdmin = user?.role === 'admin';
 
     const [
-      profilesSlice,
       projectsSlice,
       materialsSlice,
       expensesSlice,
       advancesSlice,
       logisticsSlice,
     ] = await Promise.all([
-      this.fetchProfilesSlice(),
       this.fetchProjectsSlice(isAdmin),
       this.fetchMaterialsSlice(),
       this.fetchExpensesSlice(),
@@ -733,7 +717,7 @@ export class SupabaseGastosRepository implements GastosRepository {
     ]);
 
     const snapshot: FieldSnapshot = {
-      ...profilesSlice,
+      profiles: [],
       ...projectsSlice,
       ...materialsSlice,
       ...expensesSlice,
@@ -967,7 +951,7 @@ export class SupabaseGastosRepository implements GastosRepository {
     }
   }
 
-  async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
+  async uploadReceiptImage(dataUrl: string, prefix: 'exp' = 'exp'): Promise<string> {
     if (!dataUrl) return '';
     const user = this.cachedProfile ?? (await this.getCurrentUser());
     if (!user) throw new Error('Debes iniciar sesión para subir comprobantes.');

@@ -170,14 +170,6 @@ export interface ScannedReceipt {
   items: ScannedReceiptItem[];
 }
 
-export interface ScannedTransfer {
-  monto: number;
-  fecha: string | null;
-  banco: string;
-  remitente: string;
-  numeroOperacion: string;
-}
-
 export interface FieldSnapshot {
   profiles: Profile[];
   projects: FieldProject[];

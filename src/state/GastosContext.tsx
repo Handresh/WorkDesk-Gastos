@@ -57,7 +57,7 @@ interface GastosContextValue {
   deleteExpense: (expenseId: string) => Promise<void>;
   addLogisticsPurchases: (inputs: LogisticsPurchaseInput[]) => Promise<void>;
   deleteLogisticsPurchase: (purchaseId: string) => Promise<void>;
-  uploadReceiptImage: (dataUrl: string, prefix: 'exp' | 'adv') => Promise<string>;
+  uploadReceiptImage: (dataUrl: string, prefix?: 'exp') => Promise<string>;
   getReceiptImageUrl: (receiptPath: string) => Promise<string | null>;
 }
 
