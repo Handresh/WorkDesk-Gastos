@@ -75,7 +75,7 @@ const ClpNumberInput: React.FC<ClpNumberInputProps> = ({
       onChange={(e) => {
         const nextRaw = e.target.value;
         setRawText(nextRaw);
-        const parsed = parseLocalizedNumber(nextRaw, { isMoney: !allowDecimals });
+        const parsed = parseLocalizedNumber(nextRaw, { isMoney: true });
         if (Number.isFinite(parsed) && parsed >= 0) {
           onChangeValue(allowDecimals ? Number(parsed.toFixed(2)) : roundCLP(parsed));
         } else {

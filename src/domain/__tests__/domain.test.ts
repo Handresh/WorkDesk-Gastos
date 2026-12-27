@@ -67,6 +67,18 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(Number.isNaN(parseLocalizedNumber('sin numero', { isMoney: true }))).toBe(true);
   });
 
+  it('distingue miles chilenos de decimales con 3 dígitos en montos (R-05)', () => {
+    expect(parseLocalizedNumber('15.000', { isMoney: true })).toBe(15000);
+    expect(parseLocalizedNumber('15.000,50', { isMoney: true })).toBe(15000.5);
+    expect(parseLocalizedNumber('15,5', { isMoney: true })).toBe(15.5);
+    expect(parseLocalizedNumber('0.500', { isMoney: true })).toBe(0.5);
+    expect(parseLocalizedNumber('0,500', { isMoney: true })).toBe(0.5);
+    expect(parseLocalizedNumber('1250.500', { isMoney: true })).toBe(1250.5);
+    expect(parseLocalizedNumber('1250.50', { isMoney: true })).toBe(1250.5);
+    expect(parseLocalizedNumber('2.727', { isMoney: true })).toBe(2727);
+    expect(parseLocalizedNumber('1.200.000', { isMoney: true })).toBe(1200000);
+  });
+
   it('calcula facturas con descuento global e IVA 19% cuadrando al peso', () => {
     const res = computeDocumentTotals(
       [

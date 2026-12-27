@@ -95,7 +95,7 @@ export function parseLocalizedNumber(
     }
   } else if (hasComma) {
     const commaCount = (cleaned.match(/,/g) || []).length;
-    if (isMoney && /^\d{1,3}(,\d{3})+$/.test(cleaned)) {
+    if (isMoney && /^[1-9]\d{0,2}(,\d{3})+$/.test(cleaned)) {
       cleaned = cleaned.replace(/,/g, '');
     } else if (commaCount > 1) {
       cleaned = cleaned.replace(/,/g, '');
@@ -104,7 +104,7 @@ export function parseLocalizedNumber(
     }
   } else if (hasDot) {
     const dotCount = (cleaned.match(/\./g) || []).length;
-    if (dotCount > 1 || (isMoney && /^\d+\.\d{3}$/.test(cleaned))) {
+    if (dotCount > 1 || (isMoney && /^[1-9]\d{0,2}\.\d{3}$/.test(cleaned))) {
       cleaned = cleaned.replace(/\./g, '');
     }
   }
