@@ -54,6 +54,8 @@ export function compressImageToBase64(
           reject(new Error('No se pudo procesar la imagen en este navegador.'));
           return;
         }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
         const dataUrl = canvas.toDataURL('image/jpeg', quality);

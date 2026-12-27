@@ -815,9 +815,80 @@ export class SupabaseGastosRepository implements GastosRepository {
     }));
   }
 
+  private isSafeReceiptStoragePath(path: string): boolean {
+    const clean = (path || '').trim();
+    if (!clean) return false;
+    return !(
+      /^[a-z][a-z0-9+.-]*:/i.test(clean) ||
+      clean.startsWith('/') ||
+      clean.includes('//') ||
+      clean.includes('\\') ||
+      clean.includes('..') ||
+      !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9._-]+)+$/.test(clean)
+    );
+  }
+
+  private async cleanupReceiptIfOrphaned(receiptPath: string): Promise<void> {
+    const clean = (receiptPath || '').trim();
+    if (!this.isSafeReceiptStoragePath(clean)) return;
+
+    try {
+      const [expRes, advRes, logRes, finRes] = await Promise.all([
+        this.client
+          .from('project_expenses')
+          .select('id', { count: 'exact', head: true })
+          .eq('receipt_path', clean),
+        this.client
+          .from('project_advances')
+          .select('id', { count: 'exact', head: true })
+          .eq('receipt_path', clean),
+        this.client
+          .from('logistics_purchases')
+          .select('id', { count: 'exact', head: true })
+          .eq('receipt_path', clean),
+        this.client
+          .from('finance_transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('receipt_path', clean),
+      ]);
+
+      if (expRes.error || advRes.error || logRes.error || finRes.error) {
+        return;
+      }
+
+      const refCount =
+        (expRes.count ?? 0) +
+        (advRes.count ?? 0) +
+        (logRes.count ?? 0) +
+        (finRes.count ?? 0);
+      if (refCount > 0) return;
+
+      await this.client.storage.from('receipts').remove([clean]);
+    } catch {
+      // Limpieza best-effort para no bloquear la operación principal
+    }
+  }
+
   async deleteExpense(expenseId: string): Promise<void> {
+    let receiptPath =
+      this.cachedSnapshot?.expenses.find((e) => e.id === expenseId)?.receiptPath ?? '';
+    if (!receiptPath) {
+      const lookup = await this.client
+        .from('project_expenses')
+        .select('receipt_path')
+        .eq('id', expenseId)
+        .maybeSingle();
+      if (!lookup.error && lookup.data?.receipt_path) {
+        receiptPath = String(lookup.data.receipt_path);
+      }
+    }
+
     const { error } = await this.client.from('project_expenses').delete().eq('id', expenseId);
     if (error) throw new Error(error.message);
+
+    if (receiptPath) {
+      await this.cleanupReceiptIfOrphaned(receiptPath);
+    }
   }
 
   async addLogisticsPurchases(inputs: LogisticsPurchaseInput[]): Promise<LogisticsPurchase[]> {
@@ -873,10 +944,27 @@ export class SupabaseGastosRepository implements GastosRepository {
   }
 
   async deleteLogisticsPurchase(purchaseId: string): Promise<void> {
+    let receiptPath =
+      this.cachedSnapshot?.logisticsPurchases.find((p) => p.id === purchaseId)?.receiptPath ?? '';
+    if (!receiptPath) {
+      const lookup = await this.client
+        .from('logistics_purchases')
+        .select('receipt_path')
+        .eq('id', purchaseId)
+        .maybeSingle();
+      if (!lookup.error && lookup.data?.receipt_path) {
+        receiptPath = String(lookup.data.receipt_path);
+      }
+    }
+
     const { error } = await this.client.rpc('delete_logistics_purchase', {
       p_purchase_id: purchaseId,
     });
     if (error) throw new Error(error.message);
+
+    if (receiptPath) {
+      await this.cleanupReceiptIfOrphaned(receiptPath);
+    }
   }
 
   async uploadReceiptImage(dataUrl: string, prefix: 'exp' | 'adv'): Promise<string> {
@@ -898,14 +986,7 @@ export class SupabaseGastosRepository implements GastosRepository {
   async getReceiptImageUrl(receiptPath: string): Promise<string | null> {
     const clean = (receiptPath || '').trim();
     if (!clean) return null;
-    if (
-      /^[a-z][a-z0-9+.-]*:/i.test(clean) ||
-      clean.startsWith('/') ||
-      clean.includes('//') ||
-      clean.includes('\\') ||
-      clean.includes('..') ||
-      !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9._-]+)+$/.test(clean)
-    ) {
+    if (!this.isSafeReceiptStoragePath(clean)) {
       throw new Error('Ruta de comprobante no válida.');
     }
     const { data, error } = await this.client.storage
