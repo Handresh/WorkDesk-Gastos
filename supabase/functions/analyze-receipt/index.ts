@@ -16,6 +16,7 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const MAX_BASE64_CHARS = 8 * 1024 * 1024; // ~6 MB binarios
+const MAX_REQUEST_BYTES = MAX_BASE64_CHARS + 64 * 1024;
 
 function getCorsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") ?? "";
@@ -29,9 +30,6 @@ function getCorsHeaders(req: Request): Record<string, string> {
 }
 
 const MODELS = [
-  "gemini-helium",
-  "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
   "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
 ];
@@ -61,7 +59,7 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
         const methods = m.supportedGenerationMethods ?? [];
         return (
           name.includes("gemini") &&
-          (name.includes("helium") || name.includes("flash")) &&
+          name.includes("flash") &&
           !/tts|image|audio|embedding|live/i.test(name) &&
           methods.includes("generateContent")
         );
@@ -69,7 +67,6 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
       .map((m) => String(m.name).replace(/^models\//, ""));
 
     const scoreModel = (id: string) => {
-      if (id.includes("helium")) return 100;
       const verMatch = /gemini-(\d+(?:\.\d+)?)/.exec(id);
       const ver = verMatch ? parseFloat(verMatch[1]) : 0;
       const liteBonus = id.includes("flash-lite") ? 0.05 : 0;
@@ -320,7 +317,33 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const body = await req.json();
+    const contentLengthHeader = req.headers.get("content-length");
+    if (contentLengthHeader) {
+      const declaredBytes = Number(contentLengthHeader);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_REQUEST_BYTES) {
+        return jsonResponse(
+          req,
+          { error: "La solicitud supera el tamaño máximo permitido (6 MB)." },
+          413,
+        );
+      }
+    }
+
+    const rawBody = await req.text();
+    if (rawBody.length > MAX_REQUEST_BYTES) {
+      return jsonResponse(
+        req,
+        { error: "La solicitud supera el tamaño máximo permitido (6 MB)." },
+        413,
+      );
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return jsonResponse(req, { error: "Cuerpo JSON inválido." }, 400);
+    }
     const mode = body?.mode;
 
     if (mode === "ping") {

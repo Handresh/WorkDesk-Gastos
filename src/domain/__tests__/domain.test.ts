@@ -511,10 +511,13 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(isSessionConflictMessage('Invalid login credentials')).toBe(false);
   });
 
-  it('usa gemini-helium como modelo de IA por defecto con respaldo automático', () => {
-    expect(DEFAULT_AI_MODEL).toBe('gemini-helium');
-    expect(DIRECT_MODELS[0]).toBe('gemini-helium');
+  it('usa gemini-2.5-flash-lite como modelo de IA por defecto sin modelos inexistentes (R-04)', () => {
+    expect(DEFAULT_AI_MODEL).toBe('gemini-2.5-flash-lite');
+    expect(DIRECT_MODELS[0]).toBe('gemini-2.5-flash-lite');
     expect(DIRECT_MODELS.length).toBeGreaterThan(1);
+    expect(DIRECT_MODELS).not.toContain('gemini-helium');
+    expect(DIRECT_MODELS).not.toContain('gemini-3.5-flash-lite');
+    expect(DIRECT_MODELS).not.toContain('gemini-3.5-flash');
   });
 
   it('limpia la clave Gemini heredada de localStorage sin fallar en Node (S-06)', () => {
