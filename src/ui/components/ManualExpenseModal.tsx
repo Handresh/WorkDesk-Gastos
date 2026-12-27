@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { COMMON_UNITS, formatCLP, getTodayISO } from '@/domain/currency';
 import { computeDocumentTotals } from '@/domain/receiptCalculator';
 import type { DocumentType, FieldExpenseCategory, StockCategory } from '@/domain/types';
@@ -26,6 +26,12 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
   const [docRef, setDocRef] = useState('');
   const [date, setDate] = useState(() => getTodayISO());
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open && !description && !unitPrice) {
+      setDate(getTodayISO());
+    }
+  }, [open, description, unitPrice]);
 
   const selectedStockItem = useMemo(
     () => (snapshot?.stockItems ?? []).find((s) => s.id === selectedStockItemId) ?? null,
@@ -131,9 +137,13 @@ export const ManualExpenseModal: React.FC<ManualExpenseModalProps> = ({ open, on
       }
       setDescription('');
       setSelectedStockItemId('');
+      setQuantity('1');
+      setUnit('Unid');
       setUnitPrice('');
       setVendor('');
       setDocRef('');
+      setDocType('boleta');
+      setDate(getTodayISO());
       onClose();
     } finally {
       setSaving(false);
