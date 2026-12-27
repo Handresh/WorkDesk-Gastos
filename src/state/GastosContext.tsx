@@ -62,6 +62,7 @@ interface GastosContextValue {
   addLogisticsPurchases: (inputs: LogisticsPurchaseInput[]) => Promise<void>;
   deleteLogisticsPurchase: (purchaseId: string) => Promise<void>;
   uploadReceiptImage: (dataUrl: string, prefix?: 'exp') => Promise<string>;
+  deleteReceiptImage: (receiptPath: string) => Promise<void>;
   getReceiptImageUrl: (receiptPath: string) => Promise<string | null>;
 }
 
@@ -445,6 +446,8 @@ const GastosProviderInner: React.FC<{
         await repo.deleteLogisticsPurchase(purchaseId);
       }, 'Compra eliminada y descontada del stock', ['logistics']),
     uploadReceiptImage: (dataUrl, prefix) => repo.uploadReceiptImage(dataUrl, prefix),
+    deleteReceiptImage: (receiptPath) =>
+      repo.deleteReceiptImage ? repo.deleteReceiptImage(receiptPath) : Promise.resolve(),
     getReceiptImageUrl: (receiptPath) => repo.getReceiptImageUrl(receiptPath),
   };
 

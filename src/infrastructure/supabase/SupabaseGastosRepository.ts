@@ -992,6 +992,11 @@ export class SupabaseGastosRepository implements GastosRepository {
     return filePath;
   }
 
+  async deleteReceiptImage(receiptPath: string): Promise<void> {
+    if (!receiptPath) return;
+    await this.cleanupReceiptIfOrphaned(receiptPath);
+  }
+
   async getReceiptImageUrl(receiptPath: string): Promise<string | null> {
     const clean = (receiptPath || '').trim();
     if (!clean) return null;

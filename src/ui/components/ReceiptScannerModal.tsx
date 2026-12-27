@@ -97,6 +97,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
     addExpenses,
     addLogisticsPurchases,
     uploadReceiptImage,
+    deleteReceiptImage,
     notify,
   } = useGastos();
   const cameraRef = useRef<HTMLInputElement | null>(null);
@@ -203,6 +204,15 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
       notify('Selecciona un proyecto primero.', 'error');
       return;
     }
+    const hasUnnamedPricedItem = computed.items.some(
+      (item) =>
+        (item.total > 0 || item.valorUnitario > 0) && item.nombre.trim().length === 0,
+    );
+    if (hasUnnamedPricedItem) {
+      notify('Completa la descripción de todos los ítems con monto antes de guardar.', 'error');
+      return;
+    }
+
     const validEntries = computed.items
       .map((item, idx) => ({ item, draft: lines[idx] }))
       .filter(({ item }) => item.nombre.trim().length > 0 && item.cantidad > 0 && item.total > 0);
@@ -215,8 +225,9 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
     }
 
     setSaving(true);
+    let uploadedReceiptPath = '';
     try {
-      const receiptPath = previewUrl ? await uploadReceiptImage(previewUrl, 'exp') : '';
+      uploadedReceiptPath = previewUrl ? await uploadReceiptImage(previewUrl, 'exp') : '';
       if (isLogisticsMode) {
         await addLogisticsPurchases(
           validEntries.map(({ item: it, draft }) => ({
@@ -236,7 +247,7 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
             discountPercent: it.descuento,
             netAmount: it.neto,
             taxAmount: it.iva,
-            receiptPath,
+            receiptPath: uploadedReceiptPath,
           })),
         );
       } else if (activeProject) {
@@ -256,12 +267,16 @@ export const ReceiptScannerModal: React.FC<ReceiptScannerModalProps> = ({ open, 
             discountPercent: it.descuento,
             netAmount: it.neto,
             taxAmount: it.iva,
-            receiptPath,
+            receiptPath: uploadedReceiptPath,
           })),
         );
       }
       resetForm();
       onClose();
+    } catch {
+      if (uploadedReceiptPath) {
+        void deleteReceiptImage(uploadedReceiptPath);
+      }
     } finally {
       setSaving(false);
     }
