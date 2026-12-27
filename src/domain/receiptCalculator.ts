@@ -333,25 +333,26 @@ export function calculateProjectFieldSummary(
         ? 100
         : 0;
 
-  const materialsEstimated = project?.estMateriales ?? null;
-  const machineryEstimated = project?.estMaquinarias ?? null;
+  const rawMaterialsEstimated = project?.estMateriales ?? null;
+  const rawMachineryEstimated = project?.estMaquinarias ?? null;
+
+  const materialsEstimated =
+    rawMaterialsEstimated !== null && rawMaterialsEstimated > 0
+      ? rawMaterialsEstimated
+      : null;
+  const machineryEstimated =
+    rawMachineryEstimated !== null && rawMachineryEstimated > 0
+      ? rawMachineryEstimated
+      : null;
 
   const materialsUsagePercent =
     materialsEstimated !== null
-      ? materialsEstimated > 0
-        ? Math.round((materialsSpent / materialsEstimated) * 100)
-        : materialsSpent > 0
-          ? 100
-          : 0
+      ? Math.round((materialsSpent / materialsEstimated) * 100)
       : null;
 
   const machineryUsagePercent =
     machineryEstimated !== null
-      ? machineryEstimated > 0
-        ? Math.round((machinerySpent / machineryEstimated) * 100)
-        : machinerySpent > 0
-          ? 100
-          : 0
+      ? Math.round((machinerySpent / machineryEstimated) * 100)
       : null;
 
   return {

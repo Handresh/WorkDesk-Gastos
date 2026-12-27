@@ -647,4 +647,68 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
       'advances',
     ]);
   });
+
+  it('trata estimados en 0 como sin estimado definido evitando falsas alertas de 100% (M-10)', () => {
+    const projectNoEst: FieldProject = {
+      id: 'p-zero-est',
+      projectNumber: 'PROY-2026-099',
+      title: 'Proyecto directo sin estimados',
+      status: 'en_curso',
+      address: '',
+      estMateriales: 0,
+      estMaquinarias: 0,
+    };
+    const expenses: FieldExpense[] = [
+      {
+        id: 'e-mat',
+        projectId: 'p-zero-est',
+        category: 'materiales',
+        description: 'Tornillos',
+        amount: 12000,
+        date: '2026-12-26',
+        documentRef: '1',
+        documentType: 'boleta',
+        vendor: 'Ferretería',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 12000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-26T10:00:00Z',
+      },
+      {
+        id: 'e-maq',
+        projectId: 'p-zero-est',
+        category: 'maquinarias_herramientas',
+        description: 'Arriendo sierra',
+        amount: 25000,
+        date: '2026-12-26',
+        documentRef: '2',
+        documentType: 'boleta',
+        vendor: 'Arriendos',
+        quantity: 1,
+        unit: 'Unid',
+        unitPrice: 25000,
+        discountPercent: 0,
+        netAmount: 0,
+        taxAmount: 0,
+        receiptPath: '',
+        sourceApp: 'workdesk_gastos',
+        createdBy: 'u1',
+        createdAt: '2026-12-26T11:00:00Z',
+      },
+    ];
+
+    const summary = calculateProjectFieldSummary(projectNoEst, expenses, []);
+    expect(summary.materialsSpent).toBe(12000);
+    expect(summary.machinerySpent).toBe(25000);
+    expect(summary.materialsEstimated).toBeNull();
+    expect(summary.machineryEstimated).toBeNull();
+    expect(summary.materialsUsagePercent).toBeNull();
+    expect(summary.machineryUsagePercent).toBeNull();
+  });
 });

@@ -333,71 +333,103 @@ export const SummaryTab: React.FC<SummaryTabProps> = ({
         )}
       </section>
 
-      {/* Presupuesto WorkDesk (solo Admin con estimados cargados) */}
-      {isAdmin && (summary.materialsEstimated !== null || summary.machineryEstimated !== null) && (
-        <section className="space-y-2.5 pt-1">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6E6E73]">
-            Presupuesto WorkDesk (Solo Admin)
-          </h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {summary.materialsEstimated !== null && (
-              <div className="rounded-2xl border border-black/[0.05] bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E]">
-                    <Package className="h-4 w-4" />
-                    Materiales
-                  </span>
-                  <span className="text-xs font-semibold text-[#6E6E73]">
-                    {summary.materialsUsagePercent ?? 0}%
-                  </span>
-                </div>
-                <p className="mt-1.5 text-base font-bold text-[#1D1D1F]">
-                  {formatCLP(summary.materialsSpent)}
-                </p>
-                <p className="text-[11px] text-[#6E6E73]">
-                  Estimado: <strong>{formatCLP(summary.materialsEstimated)}</strong>
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07]">
-                  <div
-                    className={`h-full rounded-full ${
-                      (summary.materialsUsagePercent ?? 0) > 100 ? 'bg-[#FF3B30]' : 'bg-[#0D9488]'
-                    }`}
-                    style={{ width: `${Math.min(100, summary.materialsUsagePercent ?? 0)}%` }}
-                  />
-                </div>
-              </div>
-            )}
+      {/* Presupuesto WorkDesk (solo Admin con estimados o gastos registrados) */}
+      {(() => {
+        const showMaterialsCard =
+          summary.materialsEstimated !== null || summary.materialsSpent > 0;
+        const showMachineryCard =
+          summary.machineryEstimated !== null || summary.machinerySpent > 0;
+        if (!isAdmin || (!showMaterialsCard && !showMachineryCard)) return null;
 
-            {summary.machineryEstimated !== null && (
-              <div className="rounded-2xl border border-black/[0.05] bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C66E00]">
-                    <Hammer className="h-4 w-4" />
-                    Maq. y herramientas
-                  </span>
-                  <span className="text-xs font-semibold text-[#6E6E73]">
-                    {summary.machineryUsagePercent ?? 0}%
-                  </span>
+        return (
+          <section className="space-y-2.5 pt-1">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#6E6E73]">
+              Presupuesto WorkDesk (Solo Admin)
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {showMaterialsCard && (
+                <div className="rounded-2xl border border-black/[0.05] bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E]">
+                      <Package className="h-4 w-4" />
+                      Materiales
+                    </span>
+                    {summary.materialsUsagePercent !== null && (
+                      <span className="text-xs font-semibold text-[#6E6E73]">
+                        {summary.materialsUsagePercent}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-base font-bold text-[#1D1D1F]">
+                    {formatCLP(summary.materialsSpent)}
+                  </p>
+                  {summary.materialsEstimated !== null ? (
+                    <>
+                      <p className="text-[11px] text-[#6E6E73]">
+                        Estimado: <strong>{formatCLP(summary.materialsEstimated)}</strong>
+                      </p>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07]">
+                        <div
+                          className={`h-full rounded-full ${
+                            (summary.materialsUsagePercent ?? 0) > 100
+                              ? 'bg-[#FF3B30]'
+                              : 'bg-[#0D9488]'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, summary.materialsUsagePercent ?? 0)}%`,
+                          }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-[#8E8E93]">Sin estimado definido</p>
+                  )}
                 </div>
-                <p className="mt-1.5 text-base font-bold text-[#1D1D1F]">
-                  {formatCLP(summary.machinerySpent)}
-                </p>
-                <p className="text-[11px] text-[#6E6E73]">
-                  Estimado: <strong>{formatCLP(summary.machineryEstimated)}</strong>
-                </p>
-                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07]">
-                  <div
-                    className={`h-full rounded-full ${
-                      (summary.machineryUsagePercent ?? 0) > 100 ? 'bg-[#FF3B30]' : 'bg-[#FF9500]'
-                    }`}
-                    style={{ width: `${Math.min(100, summary.machineryUsagePercent ?? 0)}%` }}
-                  />
+              )}
+
+              {showMachineryCard && (
+                <div className="rounded-2xl border border-black/[0.05] bg-white p-4 shadow-[0_2px_8px_rgba(0,0,0,0.03)]">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C66E00]">
+                      <Hammer className="h-4 w-4" />
+                      Maq. y herramientas
+                    </span>
+                    {summary.machineryUsagePercent !== null && (
+                      <span className="text-xs font-semibold text-[#6E6E73]">
+                        {summary.machineryUsagePercent}%
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-base font-bold text-[#1D1D1F]">
+                    {formatCLP(summary.machinerySpent)}
+                  </p>
+                  {summary.machineryEstimated !== null ? (
+                    <>
+                      <p className="text-[11px] text-[#6E6E73]">
+                        Estimado: <strong>{formatCLP(summary.machineryEstimated)}</strong>
+                      </p>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.07]">
+                        <div
+                          className={`h-full rounded-full ${
+                            (summary.machineryUsagePercent ?? 0) > 100
+                              ? 'bg-[#FF3B30]'
+                              : 'bg-[#FF9500]'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, summary.machineryUsagePercent ?? 0)}%`,
+                          }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-[#8E8E93]">Sin estimado definido</p>
+                  )}
                 </div>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
+              )}
+            </div>
+          </section>
+        );
+      })()}
 
       <ReceiptViewerModal
         open={Boolean(viewerMovement)}
