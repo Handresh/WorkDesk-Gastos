@@ -20,7 +20,11 @@ import {
   type Profile,
   type RealtimeStatus,
 } from '@/domain/types';
-import { getGastosRepository } from '@/infrastructure/repositoryFactory';
+import type { GastosRepository } from '@/infrastructure/GastosRepository';
+import {
+  getCachedGastosRepository,
+  loadGastosRepository,
+} from '@/infrastructure/repositoryFactory';
 
 export type GastosTab = 'summary' | 'expenses' | 'advances' | 'settings';
 
@@ -64,8 +68,10 @@ interface GastosContextValue {
 const ACTIVE_PROJ_KEY = 'workdesk_gastos_active_project_v1';
 const GastosContext = createContext<GastosContextValue | null>(null);
 
-export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const repo = useMemo(() => getGastosRepository(), []);
+const GastosProviderInner: React.FC<{
+  repo: GastosRepository;
+  children: React.ReactNode;
+}> = ({ repo, children }) => {
 
   const [loading, setLoading] = useState(true);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>(() =>
@@ -438,6 +444,50 @@ export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   return <GastosContext.Provider value={value}>{children}</GastosContext.Provider>;
+};
+
+export const GastosProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [repo, setRepo] = useState<GastosRepository | null>(() => getCachedGastosRepository());
+  const [initError, setInitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (repo) return;
+    let active = true;
+    loadGastosRepository()
+      .then((loaded) => {
+        if (active) setRepo(loaded);
+      })
+      .catch((err) => {
+        if (active) {
+          setInitError(err instanceof Error ? err.message : 'Error inicializando la app.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [repo]);
+
+  if (initError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-4">
+        <div className="mac-surface px-6 py-4 text-sm font-medium text-[#C92A22]">
+          {initError}
+        </div>
+      </div>
+    );
+  }
+
+  if (!repo) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7]">
+        <div className="mac-surface px-6 py-4 text-sm font-medium text-[#6E6E73]">
+          Cargando WorkDesk Gastos…
+        </div>
+      </div>
+    );
+  }
+
+  return <GastosProviderInner repo={repo}>{children}</GastosProviderInner>;
 };
 
 export function useGastos(): GastosContextValue {

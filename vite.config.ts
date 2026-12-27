@@ -70,11 +70,35 @@ export default defineConfig(({ command, mode }) => {
           cacheId,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-          globIgnores: ['**/version.json'],
+          globIgnores: ['**/version.json', '**/LocalGastosRepository-*.js'],
           navigateFallbackDenylist: isDemo ? [] : [new RegExp(`^${basePath}demo(?:/|$)`)],
         },
       }),
     ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normalized = id.replace(/\\/g, '/');
+            if (!normalized.includes('/node_modules/')) return undefined;
+            if (normalized.includes('/node_modules/@supabase/')) {
+              return 'vendor-supabase';
+            }
+            if (normalized.includes('/node_modules/lucide-react/')) {
+              return 'vendor-icons';
+            }
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
