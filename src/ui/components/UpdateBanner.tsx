@@ -22,12 +22,17 @@ export const UpdateBanner: React.FC = () => {
 
       <Modal
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => !isUpdating && setConfirmOpen(false)}
         title="Actualizar WorkDesk Gastos"
         maxWidthClass="max-w-md"
         footer={
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setConfirmOpen(false)} className="mac-btn-secondary">
+            <button
+              type="button"
+              disabled={isUpdating}
+              onClick={() => setConfirmOpen(false)}
+              className="mac-btn-secondary"
+            >
               Más tarde
             </button>
             <button
