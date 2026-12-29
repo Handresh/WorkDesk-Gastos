@@ -38,8 +38,28 @@ function isModelUnavailableError(status: number, message: string): boolean {
   return (
     status === 404 ||
     status === 429 ||
-    /no longer available|not found|deprecated|not supported/i.test(message)
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504 ||
+    /no longer available|not found|deprecated|not supported|high demand|overloaded|unavailable|try again later|temporarily|resource exhausted/i.test(
+      message,
+    )
   );
+}
+
+function isTransientOverload(status: number, message: string): boolean {
+  return (
+    status === 503 ||
+    status === 429 ||
+    /high demand|overloaded|unavailable|try again later|temporarily|resource exhausted/i.test(
+      message,
+    )
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function discoverFlashModels(apiKey: string): Promise<string[]> {
@@ -190,9 +210,9 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
   let lastStatus = 500;
   const tried = new Set<string>();
 
-  const tryModels = async (models: string[]) => {
+  const tryModels = async (models: string[], forceRetry = false) => {
     for (const model of models) {
-      if (tried.has(model)) continue;
+      if (!forceRetry && tried.has(model)) continue;
       tried.add(model);
 
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -252,6 +272,18 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
   if (discovered.length > 0) {
     const fallback = await tryModels(discovered);
     if (fallback) return fallback;
+  }
+
+  if (isTransientOverload(lastStatus, lastError)) {
+    await sleep(900);
+    const retry = await tryModels(MODELS, true);
+    if (retry) return retry;
+    return {
+      ok: false as const,
+      status: lastStatus,
+      error:
+        "El servicio de IA de Google tiene alta demanda temporal en este momento. Espera unos segundos e inténtalo nuevamente.",
+    };
   }
 
   return { ok: false as const, status: lastStatus, error: lastError };
