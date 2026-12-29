@@ -4,10 +4,11 @@ import { getAppConfig } from '@/infrastructure/config';
 import { getSupabaseClient } from '@/infrastructure/supabase/client';
 
 const LEGACY_LOCAL_KEY_STORAGE = 'workdesk_gastos_gemini_key_v1';
-export const DEFAULT_AI_MODEL = 'gemini-2.5-flash-lite';
+export const DEFAULT_AI_MODEL = 'gemini-helium';
 export const DIRECT_MODELS = [
   DEFAULT_AI_MODEL,
   'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
 ];
 
 export function clearLegacyLocalGeminiApiKey(): void {
@@ -17,8 +18,8 @@ export function clearLegacyLocalGeminiApiKey(): void {
 
 export function compressImageToBase64(
   file: File,
-  maxDimension = 1280,
-  quality = 0.75,
+  maxDimension = 1600,
+  quality = 0.82,
 ): Promise<{ base64Data: string; mimeType: string; previewUrl: string }> {
   return new Promise((resolve, reject) => {
     if (!file) {

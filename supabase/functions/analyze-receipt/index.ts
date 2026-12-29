@@ -30,8 +30,9 @@ function getCorsHeaders(req: Request): Record<string, string> {
 }
 
 const MODELS = [
-  "gemini-2.5-flash-lite",
+  "gemini-helium",
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
 ];
 
 function isModelUnavailableError(status: number, message: string): boolean {
@@ -59,8 +60,15 @@ function isTransientOverload(status: number, message: string): boolean {
   );
 }
 
-function supportsThinkingBudget(model: string): boolean {
-  return /^gemini-2\.5-/i.test(model.trim());
+function buildThinkingConfig(model: string): Record<string, unknown> | undefined {
+  const id = model.trim().toLowerCase();
+  if (id === "gemini-helium" || /^gemini-(?:3(?:\.\d+)?|4)-/.test(id)) {
+    return { thinkingLevel: "MINIMAL" };
+  }
+  if (/^gemini-2\.5-/.test(id)) {
+    return { thinkingBudget: 0 };
+  }
+  return undefined;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -84,8 +92,8 @@ async function discoverFlashModels(apiKey: string): Promise<string[]> {
         const methods = m.supportedGenerationMethods ?? [];
         return (
           name.includes("gemini") &&
-          name.includes("flash") &&
-          !/tts|image|audio|embedding|live/i.test(name) &&
+          (name.includes("flash") || name.includes("helium")) &&
+          !/gemini-1\.|gemini-2\.0|tts|image|audio|embedding|live/i.test(name) &&
           methods.includes("generateContent")
         );
       })
@@ -225,19 +233,23 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
       const requestBody: Record<string, unknown> = {
         contents: [{ role: "user", parts }],
       };
-      if (responseSchema) {
-        const generationConfig: Record<string, unknown> = {
-          responseMimeType: "application/json",
-          responseSchema,
-          temperature: 0,
-        };
-        if (supportsThinkingBudget(model)) {
-          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      const thinkingConfig = buildThinkingConfig(model);
+      if (responseSchema || thinkingConfig) {
+        const generationConfig: Record<string, unknown> = {};
+        if (responseSchema) {
+          generationConfig.responseMimeType = "application/json";
+          generationConfig.responseSchema = responseSchema;
+          if (/^gemini-2\.5-/i.test(model.trim())) {
+            generationConfig.temperature = 0;
+          }
+        }
+        if (thinkingConfig) {
+          generationConfig.thinkingConfig = thinkingConfig;
         }
         requestBody.generationConfig = generationConfig;
       }
 
-      const timeoutMs = !forceRetry && i === 0 && model === MODELS[0] ? 6000 : 15000;
+      const timeoutMs = !forceRetry && i === 0 && model === MODELS[0] ? 12000 : 15000;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -437,9 +449,13 @@ Deno.serve(async (req: Request) => {
     }
 
     if (mode === "receipt") {
+      const todayCL = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Santiago",
+      }).format(new Date());
       const prompt = [
         "Analiza esta fotografía de una boleta, recibo o factura chilena de materiales de construcción, ferretería o arriendo de maquinarias y herramientas.",
         'Identifica si es BOLETA ("boleta") o FACTURA ("factura": en Chile desglosan Neto + IVA 19% + Total).',
+        `Fecha de referencia de hoy en Chile: ${todayCL}. En Chile las fechas impresas usan formato DD/MM/YYYY o DD-MM-YYYY; lee con precisión los 4 dígitos del año (sin confundir 6 con 3) y devuelve "fecha" en formato YYYY-MM-DD, o null si no es legible.`,
         "Los montos están en Pesos Chilenos (CLP). El punto (.) es SIEMPRE separador de miles, NUNCA decimal.",
         "Si es FACTURA extrae valorUnitario y total en valor NETO (sin IVA). Si es BOLETA usa precios finales con IVA incluido.",
         'Clasifica cada ítem en "materiales" o "maquinarias_herramientas". No incluyas líneas de SUBTOTAL, NETO, IVA, TOTAL o VUELTO.',

@@ -523,11 +523,11 @@ describe('WorkDesk Gastos — Dominio y Cálculos CLP', () => {
     expect(isSessionConflictMessage('Invalid login credentials')).toBe(false);
   });
 
-  it('usa gemini-2.5-flash-lite como modelo de IA por defecto sin modelos inexistentes (R-04)', () => {
-    expect(DEFAULT_AI_MODEL).toBe('gemini-2.5-flash-lite');
-    expect(DIRECT_MODELS[0]).toBe('gemini-2.5-flash-lite');
-    expect(DIRECT_MODELS.length).toBeGreaterThan(1);
-    expect(DIRECT_MODELS).not.toContain('gemini-helium');
+  it('usa gemini-helium como modelo de IA por defecto con respaldos válidos', () => {
+    expect(DEFAULT_AI_MODEL).toBe('gemini-helium');
+    expect(DIRECT_MODELS[0]).toBe('gemini-helium');
+    expect(DIRECT_MODELS).toContain('gemini-2.5-flash');
+    expect(DIRECT_MODELS).toContain('gemini-2.5-flash-lite');
     expect(DIRECT_MODELS).not.toContain('gemini-3.5-flash-lite');
     expect(DIRECT_MODELS).not.toContain('gemini-3.5-flash');
   });
