@@ -17,8 +17,8 @@ export function clearLegacyLocalGeminiApiKey(): void {
 
 export function compressImageToBase64(
   file: File,
-  maxDimension = 1600,
-  quality = 0.82,
+  maxDimension = 1280,
+  quality = 0.75,
 ): Promise<{ base64Data: string; mimeType: string; previewUrl: string }> {
   return new Promise((resolve, reject) => {
     if (!file) {

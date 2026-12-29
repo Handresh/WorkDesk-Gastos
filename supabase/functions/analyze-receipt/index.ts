@@ -51,11 +51,16 @@ function isModelUnavailableError(status: number, message: string): boolean {
 function isTransientOverload(status: number, message: string): boolean {
   return (
     status === 503 ||
+    status === 504 ||
     status === 429 ||
-    /high demand|overloaded|unavailable|try again later|temporarily|resource exhausted/i.test(
+    /high demand|overloaded|unavailable|try again later|temporarily|resource exhausted|tiempo de espera/i.test(
       message,
     )
   );
+}
+
+function supportsThinkingBudget(model: string): boolean {
+  return /^gemini-2\.5-/i.test(model.trim());
 }
 
 function sleep(ms: number): Promise<void> {
@@ -211,7 +216,8 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
   const tried = new Set<string>();
 
   const tryModels = async (models: string[], forceRetry = false) => {
-    for (const model of models) {
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i];
       if (!forceRetry && tried.has(model)) continue;
       tried.add(model);
 
@@ -220,20 +226,44 @@ async function callGemini(apiKey: string, parts: unknown[], responseSchema?: unk
         contents: [{ role: "user", parts }],
       };
       if (responseSchema) {
-        requestBody.generationConfig = {
+        const generationConfig: Record<string, unknown> = {
           responseMimeType: "application/json",
           responseSchema,
+          temperature: 0,
         };
+        if (supportsThinkingBudget(model)) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        requestBody.generationConfig = generationConfig;
       }
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify(requestBody),
-      });
+      const timeoutMs = !forceRetry && i === 0 && model === MODELS[0] ? 6000 : 15000;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+      let res: Response;
+      try {
+        res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          lastStatus = 504;
+          lastError = `Tiempo de espera agotado en el modelo ${model}`;
+          continue;
+        }
+        lastStatus = 502;
+        lastError = err instanceof Error ? err.message : "Error de red al contactar Gemini.";
+        continue;
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       const payload = await res.json().catch(() => null);
       if (res.ok) {
